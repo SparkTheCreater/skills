@@ -108,6 +108,10 @@ So downstream ticket workers can scan all locked decisions in one read.
 
 ### Step 5: Run Exit Gate & Hand Off Downstream
 Verify every item in the Exit Gate checklist (Section 5). When passed, report readiness and explicitly guide the next step:
+- **Bootstrap Project Guardrails**: Check the repository root for `CLAUDE.md` or `AGENTS.md`. If the Spark workflow/architecture/ADR guardrail lines are missing, append (or ask to create) these 3 lines so future non-routed sessions still obey `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md`:
+  - `Workflow orchestrator: invoke /spark-code-flow when starting a new session, switching phases, or unsure which skill applies.`
+  - `Architecture source of truth: docs/ARCHITECTURE.md (strict unidirectional layering, leaf parallel utilities, callback IoC).`
+  - `Decision guardrails: read docs/adr/INDEX.md before structural edits or bug fixes; never silently overturn an Accepted ADR—escalate or propose a superseding ADR instead.`
 - Suggest running `/handoff` (if context is heavy) and opening a fresh session to run `/to-tickets` against the Spec + `docs/ARCHITECTURE.md`.
 - Note which Ticket #1 should establish the **Walking Skeleton + automated dependency-boundary checks** (for `/correct` and `/create-verification-skill`).
 
