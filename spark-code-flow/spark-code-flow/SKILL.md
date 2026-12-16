@@ -1,6 +1,7 @@
 ---
 name: spark-code-flow
 description: State-aware master workflow router and autopilot coordinator for the Spark engineering pipeline. Supports fast-path `help`, interactive phase routing (S0-S5), and unattended `auto` execution using Orca orchestration (worktree-isolated workers) with Cursor/Antigravity fallbacks, mechanical verification gates, and circuit breakers.
+disable-model-invocation: true
 ---
 
 # Spark Code Flow (Router & Autopilot Coordinator)

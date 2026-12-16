@@ -113,7 +113,7 @@ Resolve all **High/Blocker** findings directly in `docs/ARCHITECTURE.md` and aff
 ### Step 5: Run Exit Gate & Hand Off Downstream
 Verify every item in the Exit Gate checklist (Section 5). When passed, report readiness and explicitly guide the next step:
 - **Bootstrap Project Guardrails**: Check the repository root for `CLAUDE.md` or `AGENTS.md`. If the Spark workflow/architecture/ADR guardrail lines are missing, append (or ask to create) these 3 lines so future non-routed sessions still obey `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md`:
-  - `Workflow orchestrator: invoke /spark-code-flow when starting a new session, switching phases, or unsure which skill applies.`
+  - `Workflow orchestrator: invoke /spark-code-flow only when manually triggered by the user for a non-trivial task, phase switch, or unsure which skill applies (never auto-invoke; skip for trivial edits, single-file tweaks, or quick Q&A).`
   - `Architecture source of truth: docs/ARCHITECTURE.md (strict unidirectional layering, leaf parallel utilities, callback IoC).`
   - `Decision guardrails: read docs/adr/INDEX.md before structural edits or bug fixes; never silently overturn an Accepted ADR—escalate or propose a superseding ADR instead.`
 - Suggest running `/handoff` (if context is heavy) and opening a fresh session to run `/to-tickets` against the Spec + `docs/ARCHITECTURE.md`.
