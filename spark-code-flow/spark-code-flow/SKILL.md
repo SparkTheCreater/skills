@@ -42,8 +42,8 @@ Triggers: `help`, `-h`, `--help`, `?`, `帮助`, `用法`, `怎么用`, `说明`
 
 *(Skip in Help Mode. Do not modify files during probing.)*
 
-1. **Repo, VCS & Legacy Fast-Path**: Run ONE lightweight read-only check for VCS (`git status` or `svn status`) and repo maturity. Check in the same pass whether Spark docs (`docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/adr/INDEX.md`) exist. If this is a mature legacy repo without Spark docs, enter **Legacy Fast-Path**—anchor on `git/svn diff` and repo-local conventions instead of probing missing greenfield docs.
-2. **Docs & Tickets (Skip missing greenfield probes in Legacy Fast-Path)**: Inspect existing Spec/PRD, `docs/ARCHITECTURE.md`, `docs/adr/INDEX.md`, Matt's setup config, open Tickets, and any `BLOCKED.md`.
+1. **Repo, VCS & Legacy Fast-Path**: Run ONE lightweight read-only check for VCS (`git status` or `svn status`) and repo maturity. In the same pass, check whether greenfield Spark docs (`docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/adr/INDEX.md`) OR AI codebase docs (`AGENTS.md`, `docs/ai/FEATURE-INDEX.md`) exist. If this is a mature legacy repo without greenfield Spark docs, enter **Legacy Fast-Path**—anchor on `AGENTS.md` + `docs/ai/*` (if present), `git/svn diff`, and repo-local conventions instead of probing missing greenfield docs.
+2. **Docs & Tickets (Skip missing greenfield probes in Legacy Fast-Path)**: Inspect existing Spec/PRD, `docs/ARCHITECTURE.md`, `docs/adr/INDEX.md`, `docs/ai/FEATURE-INDEX.md`, `docs/ai/CONSTRAINTS-AND-TRAPS.md`, Matt's setup config, open Tickets, and any `BLOCKED.md`. If entering a mature legacy repo for non-trivial work and neither `docs/ARCHITECTURE.md` nor `docs/ai/FEATURE-INDEX.md` exists, offer a one-time `/spark-codebase-docs bootstrap` option before heavy edits.
 3. **Verification Readiness**: Check `.agents/skills/`, `.claude/skills/`, or `.cursor/skills/` for a generated project-specific verification skill.
 4. **Runtime Environment**:
    - **Orca**: Detected if `ORCA_CLI_COMMAND` / `ORCA_TERMINAL_HANDLE` is set, Orca's `orchestration` skill is installed, or user explicitly invokes Orca.
@@ -60,8 +60,8 @@ Triggers: `help`, `-h`, `--help`, `?`, `帮助`, `用法`, `怎么用`, `说明`
 | **S1** | Architecture Pending | Spec exists; `docs/ARCHITECTURE.md` missing or outdated | `/spark-architecture-design` (with `codebase-design`; `/prototype` if high-risk spike needed) |
 | **S2** | Task Slicing Pending | Spec + `docs/ARCHITECTURE.md` ready; no tickets | `/to-tickets` (Ticket #1 MUST be Walking Skeleton + Composition Root + dependency guardrails) |
 | **S3** | Active Dev & Verify | Open tickets exist | **S3a** (skeleton done, no verifier): `/create-verification-skill`. **S3b** (per ticket, fresh session): `/implement` (`tdd` + `code-review`, honoring `docs/adr/INDEX.md`) → project verifier. **S3c** (bug): `/diagnosing-bugs` → `/correct`. |
-| **S4** | Maintenance / Evolution | Runnable app, no active sprint tickets | **S4a Bug**: `/diagnosing-bugs` (honoring `docs/adr/INDEX.md`) → `/tdd` → `/code-review` → verifier → `/correct`. **S4b Small feature**: `/grill-me` → `/implement` → verifier → `/maintain-verification-skill`. **S4c Major feature**: Re-enter S0 → S1 → S2 → S3. |
-| **S5** | Audit / Retro / Handoff | Milestone, drift, bloat, or wrap-up | `/improve-codebase-architecture` (fresh session) / `/retro` (same session) / `/correct` / `/maintain-verification-skill` / `/handoff` |
+| **S4** | Maintenance / Evolution | Runnable app, no active sprint tickets | **S4a Bug**: Read `docs/ai/CONSTRAINTS-AND-TRAPS.md` & `docs/adr/INDEX.md` (if present) → `/diagnosing-bugs` → `/tdd` → `/code-review` → verifier → `/correct`. **S4b Small feature**: Read `docs/ai/FEATURE-INDEX.md` (if present) → `/grill-me` → `/implement` → verifier → `/maintain-verification-skill`. **S4c Major feature**: Re-enter S0 → S1 → S2 → S3. |
+| **S5** | Audit / Docs / Retro / Handoff | Milestone, onboarding legacy repo, drift, bloat, or wrap-up | `/spark-codebase-docs` (`bootstrap` / `update` / `module`) / `/improve-codebase-architecture` (fresh session) / `/retro` (same session) / `/correct` / `/maintain-verification-skill` / `/handoff` |
 
 ---
 
@@ -148,6 +148,7 @@ Ask concisely (max 10 lines): **Observed State** (2–3 bullets) + **2–4 numbe
 | `domain-modeling` | Core Engine | Companion | Maintains `GLOSSARY.md` & `docs/adr/` |
 | `to-spec` | Entry | Outer (S0, S4c) | Distills aligned dialogue into Spec without re-asking |
 | `spark-architecture-design` | Entry | Outer (S1, S4c) | Produces `docs/ARCHITECTURE.md`, `docs/adr/INDEX.md`, and 4-Lens Adversarial Review |
+| `spark-codebase-docs` | Entry | Legacy / Maint (S4, S5) | Reverse-engineers existing OOP/legacy repos into L0 `AGENTS.md` + L1 `docs/ai/` (Feature Index, Change Recipes, Constraints/Traps, As-Is Mermaid Maps) |
 | `codebase-design` | Core Engine | Companion | Deep-module craft paired with architecture & refactoring |
 | `prototype` | Entry (Opt.) | Outer (S1) | Disposable spike for unproven mechanics/perf |
 | `to-tickets` | Entry | Outer (S2, S4c) | Slices Spec + Architecture into dependency-ordered vertical tickets |
@@ -159,6 +160,7 @@ Ask concisely (max 10 lines): **Observed State** (2–3 bullets) + **2–4 numbe
 | `maintain-verification-skill` | Entry | Maint (S4b, S5) | Syncs project verification skill after flow/code changes |
 | `improve-codebase-architecture` | Entry | Periodic (S5) | Whole-codebase shallow-module audit + HTML report |
 | `retro` | Entry | Wrap-up (S5) | Audits session friction and wasted tool calls |
+| `writing-for-agents` | Core Engine | Companion | Style guide for agent steering files (`AGENTS.md`, `CLAUDE.md`, skills); invoked by `retro` |
 | `correct` | Entry | Wrap-up / Maint | Locks recurring errors into architecture/types/lint/tests |
 | `handoff` | Entry | Cross-Session | Packages context pointers cleanly across sessions |
 | `orchestration` *(Orca)* | Runtime | Auto (S3) | Orca-native Run / Task / worktree-isolated Worker coordination (`<ORCA> skills get orchestration --full`) |
@@ -174,6 +176,7 @@ Ask concisely (max 10 lines): **Observed State** (2–3 bullets) + **2–4 numbe
 - Each Ticket (`implement` + verify): **isolated fresh context** (Orca worktree worker, subagent, or fresh chat; use `/handoff` if a single session grows heavy).
 - `improve-codebase-architecture`: **fresh session**.
 - `retro`: **end of the target session** while tool trace is still in context.
+- `spark-codebase-docs`: run `bootstrap` in a **fresh session**; run `update` after milestones or multi-file PRs to keep `Synced-At` current.
 
 ---
 

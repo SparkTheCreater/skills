@@ -1,18 +1,19 @@
 # Spark Code Flow
 
-一套**开箱即用、状态感知型（State-Aware）AI 工程开发工作流**。本目录已集成 **21 个即装即用的 Skill**（2 个自建核心编排与架构 Skill + 19 个精选社区原子 Skill），将需求对齐、严格分层架构设计、垂直切片拆单、TDD 开发、运行时取证验证、架构体检与复盘固化串联成闭环。
+一套**开箱即用、状态感知型（State-Aware）AI 工程开发工作流**。本目录已集成 **23 个即装即用的 Skill**（3 个自建核心编排、架构与存量建档 Skill + 20 个精选社区原子 Skill），将存量建档、需求对齐、严格分层架构设计、垂直切片拆单、TDD 开发、运行时取证验证、架构体检与复盘固化串联成闭环。
 
 支持 **Claude Code、Cursor、Antigravity、Codex CLI 及 Orca**；**无需 Orca 也能完整运行**，在 Orca 环境下则可自动切换为独立 `git worktree` 多 Worker 编排。
 
 ---
 
-## 目录结构（内置 21 个 Skill）
+## 目录结构（内置 23 个 Skill）
 
 ```text
 spark-code-flow/
 ├── README.md
 ├── spark-code-flow/               # [自建] 总控路由、状态机、help 速查与 auto 自动调度
 ├── spark-architecture-design/     # [自建] 严格单向分层 OOP + 并列工具层 + 设计模式 + 回调 IoC
+├── spark-codebase-docs/           # [自建] 存量/OOP 项目逆向建档（L0 AI 指南 + 功能索引/改动配方 + 历史约束排雷 + 现状架构图）
 ├── setup-matt-pocock-skills/      # [Matt] 初始化仓库 Spec/Ticket 存放目标与文档路径
 ├── grill-with-docs/               # [Matt] 深度需求访谈，沉淀 GLOSSARY.md 与初始 ADR
 ├── grill-me/                      # [Matt] 轻量级需求追问（快车道）
@@ -28,6 +29,7 @@ spark-code-flow/
 ├── diagnosing-bugs/               # [Matt] 证据驱动的根因定位与回归修复
 ├── improve-codebase-architecture/ # [Matt] 全库浅模块体检与 HTML 重构对比报告
 ├── retro/                         # [Matt] 会话级工作流与工具调用复盘
+├── writing-for-agents/            # [Matt] Agent 引导文档写作规范（供 retro 等优化 AGENTS.md/Skills 时调用）
 ├── handoff/                       # [Matt] 跨会话进度打包与上下文交接
 ├── create-verification-skill/     # [P-Stack] 生成项目专属端到端运行时验证 Skill
 ├── maintain-verification-skill/   # [P-Stack] 随代码演进同步并实测验证 Skill
@@ -38,7 +40,7 @@ spark-code-flow/
 
 ## 核心特性
 
-- **开箱即用，减少拼装踩坑**：21 个 Skill 已补齐上游薄壳依赖（如 `grilling`/`domain-modeling`）并规避同名冲突（统一采用 Matt 版 `tdd`），复制子目录即可使用。
+- **开箱即用，减少拼装踩坑**：23 个 Skill 已补齐上游薄壳依赖（如 `grilling`/`domain-modeling`/`writing-for-agents`）并规避同名冲突（统一采用 Matt 版 `tdd`），复制子目录即可使用。
 - **状态感知路由（S0–S5）**：通过只读探针检查 Git、文档、架构蓝图、Ticket 与验证脚手架，识别当前工程阶段并调度对应链路；信息不足或改动半径模糊时先向用户确认，避免盲目执行。
 - **跨工具自适应运行**：在 **Orca** 下自动切换为 Coordinator 编排 worktree 隔离 Worker；在 **Cursor / Claude Code / Antigravity** 等非 Orca 环境下自动降级为独立子 Agent 或单 Ticket 检查点模式。
 - **严格分层与高质感架构约束**：写代码前先用 `spark-architecture-design` 锁定单向垂直分层、叶子级并列工具层、按职责分文件的严格 OOP、贴合变化点的设计模式以及下层定义接口由上层注册的回调控制反转（IoC）。
@@ -55,14 +57,14 @@ spark-code-flow/
 flowchart TD
     Start(["/spark-code-flow [目标 | auto | help]"]) --> HelpCheck{"是否为 help 请求?"}
     HelpCheck -- 是 --> FastHelp["零探测直出速查手册"]
-    HelpCheck -- 否 --> Probe["只读探测: Git / Docs / Tickets / Verifier / 运行环境"]
+    HelpCheck -- 否 --> Probe["只读探测: Git/SVN / Docs(含 docs/ai) / Tickets / Verifier / 运行环境"]
 
     Probe --> S0["S0 冷启动 & 定需求<br/>setup → grill-with-docs → to-spec"]
     Probe --> S1["S1 架构设计<br/>spark-architecture-design + codebase-design<br/>(高风险先 prototype)"]
     Probe --> S2["S2 拆解垂直切片<br/>to-tickets"]
     Probe --> S3["S3 开发与测试内循环"]
     Probe --> S4["S4 开发完成: 维护 / 迭代"]
-    Probe --> S5["S5 体检 / 复盘 / 交接"]
+    Probe --> S5["S5 建档 / 体检 / 复盘 / 交接"]
 
     S0 -- "Spec 就绪 (切新会话)" --> S1
     S1 -- "auto 模式默认在此停一次确认<br/>docs/ARCHITECTURE.md 落盘" --> S2
@@ -75,11 +77,11 @@ flowchart TD
     S3c -- "连续失败 3 次 / 硬冲突" --> Breaker["熔断停止: 写入 BLOCKED.md"]
     S3b -- "全部 Ticket 完成" --> Accept["输出最终验收报告"]
 
-    S4 --> S4a["S4a 修 Bug: diagnosing-bugs → tdd → code-review → 验证 → correct"]
-    S4 --> S4b["S4b 小需求: grill-me → implement → 验证 → maintain-verification-skill"]
+    S4 --> S4a["S4a 修 Bug: 读 CONSTRAINTS-AND-TRAPS/ADR → diagnosing-bugs → tdd → code-review → 验证 → correct"]
+    S4 --> S4b["S4b 小需求: 读 FEATURE-INDEX → grill-me → implement → 验证 → maintain-verification-skill"]
     S4 --> S4c["S4c 大需求: 重入 S0 → S1 → S2 → S3"]
 
-    S5 --> S5Detail["improve-codebase-architecture / retro / correct /<br/>maintain-verification-skill / handoff"]
+    S5 --> S5Detail["spark-codebase-docs / improve-codebase-architecture /<br/>retro / correct / maintain-verification-skill / handoff"]
 ```
 
 ---
@@ -92,18 +94,18 @@ flowchart TD
 git clone https://github.com/SparkTheCreater/skills.git
 ```
 
-### 第二步：将 21 个 Skill 目录安装到你的 AI 工具
+### 第二步：将 23 个 Skill 目录安装到你的 AI 工具
 
 各工具常用 skills 目录参考（实际路径可能随工具版本略有差异，请以所用版本文档为准）：
 
 | 工具 / 环境 | 项目级目录（推荐） | 全局目录 | 说明 |
 |---|---|---|---|
-| **Claude Code** | `<目标项目>/.claude/skills/` | `~/.claude/skills/` | 放入 21 个子目录即可通过 `/spark-code-flow` 呼出 |
+| **Claude Code** | `<目标项目>/.claude/skills/` | `~/.claude/skills/` | 放入 23 个子目录即可通过 `/spark-code-flow` 呼出 |
 | **Cursor** | `<目标项目>/.cursor/skills/` | `~/.cursor/skills/` | 可用软链接指向 `.agents/skills/` 与其他工具共用 |
 | **Antigravity** | `<目标项目>/.agents/skills/` | `~/.agents/skills/` | 若 `~/.gemini/config/skills/` 下存在同名旧目录，注意避免覆盖 |
 | **Orca** | `<目标项目>/.agents/skills/` | `~/.agents/skills/` | 如需启用多 Worker 自动编排，额外执行下方可选步骤 |
 
-在执行 `git clone` 的同级目录下运行以下命令，**一键复制 21 个 Skill 子目录（自动排除本 README.md）**：
+在执行 `git clone` 的同级目录下运行以下命令，**一键复制 23 个 Skill 子目录（自动排除本 README.md）**：
 
 * **macOS / Linux**：
   ```bash
@@ -144,7 +146,7 @@ npx skills add https://github.com/stablyai/orca --skill orchestration --global
 2. *(推荐)* 在目标项目根目录的 `CLAUDE.md` 或 `AGENTS.md` 中补上 3 行轻量路由提示：
 
 ```markdown
-- Workflow orchestrator: invoke `/spark-code-flow` when starting a new session, switching phases, or unsure which skill applies.
+- Workflow orchestrator: invoke `/spark-code-flow` only when manually triggered by the user for a non-trivial task, phase switch, or unsure which skill applies (never auto-invoke; skip for trivial edits, single-file tweaks, or quick Q&A).
 - Architecture source of truth: `docs/ARCHITECTURE.md` (strict unidirectional layering, leaf parallel utilities, callback IoC).
 - Decision guardrails: read `docs/adr/INDEX.md` before structural edits or bug fixes; never silently overturn an `Accepted` ADR—escalate or propose a superseding ADR instead.
 ```
@@ -174,8 +176,8 @@ npx skills add https://github.com/stablyai/orca --skill orchestration --global
 | **S1** | 需求已定，待架构设计 | 已有 Spec / `GLOSSARY.md`，缺 `docs/ARCHITECTURE.md` | `spark-architecture-design`（协同 `codebase-design`；高风险点先 `/prototype`） | 开干净新会话 |
 | **S2** | 架构已定，待拆单 | Spec + `docs/ARCHITECTURE.md` 就绪，尚无 Ticket | `to-tickets`（强制 Ticket #1 为最小骨架 + 依赖红线底座） | 视上下文体量，重则先 `/handoff` |
 | **S3** | 开发与测试内循环 | 存在待办 Ticket | **S3a**（骨架刚通）：`create-verification-skill`<br>**S3b**（逐单开发）：`implement`（`tdd` + `code-review`）→ 项目验证 Skill<br>**S3c**（疑难排错）：`diagnosing-bugs` → `correct` | **每张 Ticket 独立干净上下文** |
-| **S4** | 开发完成：维护与演进 | 主体可运行，进入修补或增需求 | **S4a 修 Bug**：`diagnosing-bugs` → `tdd` → `code-review` → 验证 → `correct`<br>**S4b 局部小需求**：`grill-me` → `implement` → 验证 → `maintain-verification-skill`<br>**S4c 跨模块大需求**：重入 S0 → S1 → S2 → S3 | 按改动半径独立会话 |
-| **S5** | 体检 / 复盘 / 交接 | 里程碑收尾、结构退化、验证过时或上下文膨胀 | `improve-codebase-architecture` / `retro` / `correct` / `maintain-verification-skill` / `handoff` | 架构体检开新会话；`retro` 留在待复盘会话末尾 |
+| **S4** | 开发完成：维护与演进 | 主体可运行，进入修补或增需求 | **S4a 修 Bug**：先读 `docs/ai/CONSTRAINTS-AND-TRAPS.md` & `docs/adr/INDEX.md`（若存在）→ `diagnosing-bugs` → `tdd` → `code-review` → 验证 → `correct`<br>**S4b 局部小需求**：先读 `docs/ai/FEATURE-INDEX.md`（若存在）→ `grill-me` → `implement` → 验证 → `maintain-verification-skill`<br>**S4c 跨模块大需求**：重入 S0 → S1 → S2 → S3 | 按改动半径独立会话 |
+| **S5** | 建档 / 体检 / 复盘 / 交接 | 里程碑收尾、接盘存量仓库、结构退化、验证过时或上下文膨胀 | `spark-codebase-docs`（`bootstrap`/`update`/`module`）/ `improve-codebase-architecture` / `retro` / `correct` / `maintain-verification-skill` / `handoff` | 建档 `bootstrap` 与架构体检开新会话；`retro` 留在待复盘会话末尾 |
 
 ---
 
@@ -211,6 +213,22 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
 > **架构锁盘前的两道防腐化机制**：
 > - **轻量 ADR + 索引表（`docs/adr/INDEX.md`）**：所有不可逆决策均落盘为约 30 行的编号 ADR，并强制写明「禁止回退的捷径（Forbidden Shortcuts）」，同时维护单页 `docs/adr/INDEX.md` 供下游 Worker 一次扫描。
 > - **4 视角工程红队评审**：锁盘前从「边界与依赖」「并发与回调死锁」「反过度设计」「可测性与 ADR 完整性」4 个对抗视角审查架构文档与 ADR（在 Orca 下由 Coordinator 派发独立只读 Worker 执行一次），消除自写自审盲区。
+
+---
+
+## `spark-codebase-docs` 存量项目 AI 建档能力
+
+面向已开发的存量/遗留项目（尤其是面向对象与多宏/多线程项目），解决“新会话反复全库扫代码、试错编译命令、误踩历史雷区”的 Token 与效率损耗。采用**两级懒加载 + 符号锚定（禁止行号）+ 版本戳增量更新**，按优先级产出 4 份高密度文档：
+
+1. **L0 常驻入口（`AGENTS.md` / `CLAUDE.md`，≤ ~120 行）**：构建/多宏/验证速查命令矩阵、全局红线与 L1 文档路由表。
+2. **功能与类索引（`docs/ai/FEATURE-INDEX.md`）**：`功能/入口 → 核心类与文件 → 关键方法` 映射、OOP 高频改动配方（改 A 必须同步检查 B）与宏/配置开关表。
+3. **历史决策与排雷（`docs/ai/CONSTRAINTS-AND-TRAPS.md`）**：技术选型背景、禁改特殊处理、对象生命周期与并发锁边界、废弃/易混淆文件清单；代码无法证明的历史背景一律标 `[TBD - 待人工补充]`，禁止脑补。
+4. **现状架构图谱（`docs/ai/ARCHITECTURE-MAP.md`）**：如实反映当前代码（As-Is）的整体分层图与核心功能/数据流 Mermaid 图。
+
+**常用触发方式**：
+- `/spark-codebase-docs bootstrap` — 首次接盘老项目，分阶段预算扫描并建档（不会盲读全库函数体）。
+- `/spark-codebase-docs update` — 对比 `Synced-At` 版本戳（Git 取短 SHA，SVN 优先 `svnversion` 取最大修订号）与 `git diff` / `svn diff --summarize -r <rev>:BASE` + `svn status`，仅增量刷新变动模块的文档；SVN 离线时退化为仅查 `svn status` 或改用 `module <路径>`。
+- `/spark-codebase-docs module <路径>` — 大型仓库按子系统逐块深挖建档。
 
 ---
 
@@ -267,7 +285,7 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
 可以。`spark-code-flow` 的状态机、机械裁判与上下文卫生规则与编程范式无关，按团队习惯调整 `spark-architecture-design/SKILL.md` 中的 OOP 与设计模式约束即可。
 
 **Q2：如果上游 Matt Pocock 或 P-Stack 更新了 Skill，怎么同步？**
-本仓库打包的 19 个社区 Skill 为经过联调验证的快照版本。你可以随时通过 `npx skills@latest add mattpocock/skills` 或从 `cursor/plugins` 拉取最新单品覆盖对应目录（注意不要误覆盖 `spark-code-flow` / `spark-architecture-design`，也不要同时放两份 `tdd`）。
+本仓库打包的 20 个社区 Skill 为经过联调验证的快照版本。你可以随时通过 `npx skills@latest add mattpocock/skills` 或从 `cursor/plugins` 拉取最新单品覆盖对应目录（注意不要误覆盖 `spark-code-flow` / `spark-architecture-design` / `spark-codebase-docs`，也不要同时放两份 `tdd`）。
 
 **Q3：为什么 `spark-code-flow/` 目录下的 `README.md` 不要一起复制进 `.claude/skills/`？**
 大多数 Agent 工具按 `<skills_dir>/<skill_name>/SKILL.md` 扫描技能，虽然根目录多余的 `README.md` 通常会被忽略，但用上面提供的“仅复制子目录”命令保持目标目录整洁更稳妥。
@@ -278,7 +296,7 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
 
 本目录整合了自建 Skill 与以下开源项目的社区 Skill，特此致谢并保留原归属：
 
-- **自建 Skill（`spark-code-flow`、`spark-architecture-design` 及本文档）**：采用 [MIT](../LICENSE) 协议开源。
-- **Matt Pocock 系列（16 个 Skill）**：源自 [mattpocock/skills](https://github.com/mattpocock/skills)，遵循原仓库开源协议。
+- **自建 Skill（`spark-code-flow`、`spark-architecture-design`、`spark-codebase-docs` 及本文档）**：采用 [MIT](../LICENSE) 协议开源。
+- **Matt Pocock 系列（17 个 Skill）**：源自 [mattpocock/skills](https://github.com/mattpocock/skills)，遵循原仓库开源协议。
 - **Lauren Tan / @poteto P-Stack 系列（3 个 Skill：`create-verification-skill`、`maintain-verification-skill`、`correct`）**：源自 [cursor/plugins (`pstack`)](https://github.com/cursor/plugins)，遵循原仓库开源协议。
 - **Orca 编排适配（可选运行时依赖）**：参考 [stablyai/orca](https://github.com/stablyai/orca)。

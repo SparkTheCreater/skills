@@ -1,6 +1,7 @@
 ---
 name: spark-architecture-design
 description: Transform project Spec, GLOSSARY, and ADRs into a strict OOP, unidirectional layered architecture with parallel utility layers, high-craft design patterns, and callback-based IoC. Produces docs/ARCHITECTURE.md ready for /to-tickets, /implement, and /tdd.
+disable-model-invocation: true
 ---
 
 # Spark Architecture Design

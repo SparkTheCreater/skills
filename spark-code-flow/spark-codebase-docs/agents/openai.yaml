@@ -1,0 +1,6 @@
+interface:
+  display_name: "Spark Codebase Docs"
+  short_description: "AI-first As-Is guides, OOP feature index, traps, and diagrams"
+
+policy:
+  allow_implicit_invocation: false
