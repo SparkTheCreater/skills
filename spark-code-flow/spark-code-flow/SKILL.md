@@ -41,8 +41,8 @@ Triggers: `help`, `-h`, `--help`, `?`, `帮助`, `用法`, `怎么用`, `说明`
 
 *(Skip in Help Mode. Do not modify files during probing.)*
 
-1. **Repo & Git**: Empty, skeleton-only, or active codebase (`ls`, `git status`, `git log -n 5`).
-2. **Docs & Tickets**: Check `GLOSSARY.md`, `docs/adr/INDEX.md` (and `docs/adr/`), Spec/PRD, `docs/ARCHITECTURE.md`, Matt's setup config, and open Tickets (plus any existing `BLOCKED.md`).
+1. **Repo, VCS & Legacy Fast-Path**: Run ONE lightweight read-only check for VCS (`git status` or `svn status`) and repo maturity. Check in the same pass whether Spark docs (`docs/ARCHITECTURE.md`, `GLOSSARY.md`, `docs/adr/INDEX.md`) exist. If this is a mature legacy repo without Spark docs, enter **Legacy Fast-Path**—anchor on `git/svn diff` and repo-local conventions instead of probing missing greenfield docs.
+2. **Docs & Tickets (Skip missing greenfield probes in Legacy Fast-Path)**: Inspect existing Spec/PRD, `docs/ARCHITECTURE.md`, `docs/adr/INDEX.md`, Matt's setup config, open Tickets, and any `BLOCKED.md`.
 3. **Verification Readiness**: Check `.agents/skills/`, `.claude/skills/`, or `.cursor/skills/` for a generated project-specific verification skill.
 4. **Runtime Environment**:
    - **Orca**: Detected if `ORCA_CLI_COMMAND` / `ORCA_TERMINAL_HANDLE` is set, Orca's `orchestration` skill is installed, or user explicitly invokes Orca.
@@ -80,7 +80,10 @@ NEVER cram an entire multi-ticket build into one bloated conversation.
 
 1. **Primary — Orca Orchestration (Preferred when in Orca)**:
    - Act strictly as **Coordinator** in this session; do NOT write ticket feature code directly here.
-   - Resolve the Orca binary (`ORCA_CLI_COMMAND`, or `orca-ide` on Linux outside Orca terminals, else `orca`) and **load the version-matched guide via `<ORCA> skills get orchestration --full` before mutating orchestration state** (never use retired `orchestration run`).
+   - Resolve the Orca binary (`ORCA_CLI_COMMAND`, or `orca-ide` on Linux outside Orca terminals, else `orca`).
+   - **Lazy-Load Orchestration Guide**: Only run `<ORCA> skills get orchestration --full` when you are actually creating/mutating an Orca Run or multi-worker DAG (skip it for small single-context reviews or localized patches; never use retired `orchestration run`).
+   - **No Busy-Polling (Strict Yield)**: After dispatching workers, subagents, or long build/test tasks in Orca, **end the turn and wait for passive wake-up**. NEVER poll with repeated `manage_subagents list` or `manage_task` calls.
+   - **No Duplicate File Reads**: When review or diagnosis is delegated to subagents/workers, the Coordinator MUST NOT read the same source files in parallel while waiting; only inspect the specific lines cited in returned findings.
    - Run `/to-tickets` if tickets do not exist yet, then create an Orca Run and dependency-ordered Tasks matching the ticket DAG.
    - **Sequencing Rule**: Run **Ticket #1 solo first** and merge it cleanly before dispatching any parallel tickets. After Ticket #1 passes its Foundation Gate, dispatch independent (non-blocking) tickets to separate **git-worktree workers** (`worker-start` / `dispatch`); keep dependent tickets strictly sequential.
    - Inject the **Worker Ticket Contract** (Section 4.3 + 4.4) into every dispatch. Collect `worker_done` reports, inspect mechanical evidence, merge/rebase cleanly, and advance the DAG.
@@ -100,6 +103,9 @@ NEVER cram an entire multi-ticket build into one bloated conversation.
   2. **Anti-Test-Weakening Audit**: Diff MUST NOT delete existing tests/assertions, add `skip`/`xfail`, loosen checks, or mock out the unit under test just to turn red into green.
   3. **Architecture, ADR & Lint Clean**: Automated dependency-boundary checker, type-checker, and linter exit 0, AND diff complies with all `Accepted` entries in `docs/adr/INDEX.md` (zero silent workarounds or pattern regressions).
   4. **Runtime Evidence**: Project-specific verification skill executes against the live build and records concrete observable evidence (command output, API/CLI trace, or screenshot).
+- **Review Sizing Policy (Token Economy)** *(also applies to S4a/S4b reviews)*:
+  - **Small / Single-Topic Diff (< ~500 changed lines or ≤ ~6 files)**: Run a **single** independent review pass covering both standards and spec/ADR checks—do NOT spawn multiple parallel review subagents on the same files.
+  - **Large / Cross-Module Diff (≥ ~500 lines or high-risk concurrency/architecture changes)**: Split into parallel `Standards` + `Spec/ADR` subagents, with the Coordinator strictly hands-off until findings return.
 
 ### 4.4 Non-Blocking Decisions & Circuit Breaker
 - **Non-Blocking Reversible Decisions**: For local, reversible details (naming, minor internal helper layout, default config values), do NOT stall waiting for the user. Choose the most idiomatic option aligned with `docs/ARCHITECTURE.md`, proceed, and log it in `Assumptions Made` (and `docs/adr/` if structural).
