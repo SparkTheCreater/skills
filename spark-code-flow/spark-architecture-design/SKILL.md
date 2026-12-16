@@ -84,8 +84,27 @@ Present a concise structural summary first (layer diagram, parallel utility modu
 ### Step 3: Write `docs/ARCHITECTURE.md`
 Once aligned, write (or update) `docs/ARCHITECTURE.md` containing ALL 7 sections defined in Section 4 below.
 
-### Step 4: Record ADRs
-For every irreversible architectural trade-off (e.g., chosen layering depth, callback threading model, key design pattern over a simpler alternative, third-party boundary isolation), append a concise ADR in `docs/adr/` following `domain-modeling` conventions.
+### Step 3.5: Adversarial Multi-Lens Design Review (Mandatory Before Locking)
+Before finalizing the blueprint, audit `docs/ARCHITECTURE.md` strictly from **4 adversarial engineering lenses** (if running inside Orca / multi-agent mode, prefer dispatching this review to a fresh read-only worker to eliminate confirmation bias):
+1. **Boundary & Layering Auditor**: Hunt for hidden upward dependencies, utility-layer pollution, leaky abstractions, or wiring scattered outside the Composition Root.
+2. **Callback & Concurrency Red-Teamer**: Attack every entry in the Callback Registry for re-entrancy hazards, lock-held-during-callback deadlocks, unregister/teardown races, and null-callback behavior.
+3. **Anti-Overengineering Skeptic (paired with `codebase-design`)**: Challenge every chosen design pattern—delete any shallow pass-through wrapper or pattern not justified by a real Spec volatility point.
+4. **Testability & Verification Reviewer**: Verify every seam can be unit-tested in isolation (`/tdd`) and Ticket #1 can cleanly wire automated dependency checks + runtime verification.
+
+Resolve all **High/Blocker** findings directly in `docs/ARCHITECTURE.md`, and append a concise `Review Notes` summary (findings fixed + accepted trade-offs) for the human decision gate.
+
+### Step 4: Record Lightweight ADRs & Maintain `docs/adr/INDEX.md`
+For every irreversible architectural choice (layering rules, key design patterns, callback threading model, storage/protocol/library choices, rejected shortcuts), create a compact numbered file `docs/adr/NNNN-short-slug.md` (max ~30 lines each) using this exact structure:
+
+- **Status**: `Accepted` | `Superseded by NNNN`
+- **Context**: 2–3 lines explaining the technical pressure or Spec constraint.
+- **Decision**: 2–4 lines stating the chosen design cleanly.
+- **Consequences**: Trade-offs accepted (pros & costs).
+- **Rejected Alternatives & Forbidden Shortcuts**: Explicitly name the tempting shortcuts AI/developers MUST NOT revert to (e.g., "Do NOT replace callback registration with direct upper-layer import or global singleton").
+
+Immediately update `docs/adr/INDEX.md` with a single-line summary table:
+`| ID | Status | Title | Core Constraint (One-Liner) |`
+So downstream ticket workers can scan all locked decisions in one read.
 
 ### Step 5: Run Exit Gate & Hand Off Downstream
 Verify every item in the Exit Gate checklist (Section 5). When passed, report readiness and explicitly guide the next step:

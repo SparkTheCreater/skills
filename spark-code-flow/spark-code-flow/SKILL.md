@@ -71,6 +71,7 @@ Designed for "Spec is ready → run S1/S2/S3 autonomously → deliver final acce
 ### 4.1 Architecture Decision Gate
 - If Spec does not exist (S0): **Do NOT autopilot vague requirements.** Run S0 interactively first (`grill-with-docs` → `to-spec`), then resume `auto`.
 - If `docs/ARCHITECTURE.md` is missing/stale (S1): Run `/spark-architecture-design`.
+  - After `/spark-architecture-design` writes `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md`, run its 4-Lens Adversarial Review (in Orca, dispatch a fresh read-only Reviewer worker—optionally using a different model—before pausing for the user's S1 approval gate).
   - **Default (`auto`)**: **PAUSE ONCE** after generating `docs/ARCHITECTURE.md`. Present a concise architecture summary (layers, pattern map, callback registry, dependency-check tool) and wait for a single user "go / 确认" before starting S2–S3.
   - **Full (`auto --full`)**: Skip the S1 pause (appropriate for small/well-bounded projects) and proceed straight to S2.
 
@@ -94,17 +95,17 @@ NEVER cram an entire multi-ticket build into one bloated conversation.
   1. Walking Skeleton + Composition Root matching `docs/ARCHITECTURE.md`.
   2. **Automated Dependency-Boundary Check** wired into build/lint/CI (from Architecture Section 6: e.g., compiler/target visibility, ESLint import rules, `dependency-cruiser`, `import-linter`, crate boundaries) that exits non-zero on upward imports or cycles.
   3. **Project-Specific Runtime Verification Skill** generated via `/create-verification-skill` and proven by one real end-to-end run.
-- **Per-Ticket 4-Check Mechanical Gate** (every worker MUST pass all 4 before reporting done / committing):
+- **Per-Ticket 4-Check Mechanical Gate** (every worker MUST read `docs/adr/INDEX.md` and any ADR touching its target modules BEFORE editing code, and MUST pass all 4 checks before reporting done / committing):
   1. **Tests Green**: Behavior-driven unit/integration tests pass (`/implement` → `/tdd`).
   2. **Anti-Test-Weakening Audit**: Diff MUST NOT delete existing tests/assertions, add `skip`/`xfail`, loosen checks, or mock out the unit under test just to turn red into green.
-  3. **Architecture & Lint Clean**: Automated dependency-boundary checker, type-checker, and linter exit 0 (strict unidirectional layering, leaf-only utilities, callback IoC intact).
+  3. **Architecture, ADR & Lint Clean**: Automated dependency-boundary checker, type-checker, and linter exit 0, AND diff complies with all `Accepted` entries in `docs/adr/INDEX.md` (zero silent workarounds or pattern regressions).
   4. **Runtime Evidence**: Project-specific verification skill executes against the live build and records concrete observable evidence (command output, API/CLI trace, or screenshot).
 
 ### 4.4 Non-Blocking Decisions & Circuit Breaker
 - **Non-Blocking Reversible Decisions**: For local, reversible details (naming, minor internal helper layout, default config values), do NOT stall waiting for the user. Choose the most idiomatic option aligned with `docs/ARCHITECTURE.md`, proceed, and log it in `Assumptions Made` (and `docs/adr/` if structural).
 - **Mandatory Circuit Breaker**: Immediately HALT the affected ticket—never loop blindly or hack tests—if ANY occurs:
   1. **3-Strike Failure**: Verification, tests, or layering checks fail **3 consecutive fix cycles** on the same ticket (including via `/diagnosing-bugs`), or repeated edits produce no error reduction.
-  2. **Hard Contract Conflict**: Spec and `docs/ARCHITECTURE.md` directly contradict each other (e.g., fulfilling a requirement forces an upward layer import).
+  2. **Hard Contract / ADR Conflict**: Spec, `docs/ARCHITECTURE.md`, or an `Accepted` ADR in `docs/adr/` directly blocks the implementation or bug fix. Workers MUST NEVER silently overturn an `Accepted` ADR to make a test pass—halt immediately, log the conflict in `BLOCKED.md`, and propose a superseding ADR option for human approval.
   3. **Irreversible / External Blocker**: Missing secrets/credentials, paid external action, or destructive migration.
   4. **Integrity Violation**: A worker attempts to weaken tests or bypass boundary checks.
 - **On Trip**: Write/append `BLOCKED.md` (Ticket ID, exact failing command/error, 3 attempted hypotheses, minimal options for the user). In Orca, escalate to the user via the decision gate and pause dependent downstream tasks (independent unblocked tasks may finish if safe).
