@@ -42,7 +42,7 @@ Triggers: `help`, `-h`, `--help`, `?`, `帮助`, `用法`, `怎么用`, `说明`
 *(Skip in Help Mode. Do not modify files during probing.)*
 
 1. **Repo & Git**: Empty, skeleton-only, or active codebase (`ls`, `git status`, `git log -n 5`).
-2. **Docs & Tickets**: Check `GLOSSARY.md`, `docs/adr/`, Spec/PRD, `docs/ARCHITECTURE.md`, Matt's setup config, and open Tickets (plus any existing `BLOCKED.md`).
+2. **Docs & Tickets**: Check `GLOSSARY.md`, `docs/adr/INDEX.md` (and `docs/adr/`), Spec/PRD, `docs/ARCHITECTURE.md`, Matt's setup config, and open Tickets (plus any existing `BLOCKED.md`).
 3. **Verification Readiness**: Check `.agents/skills/`, `.claude/skills/`, or `.cursor/skills/` for a generated project-specific verification skill.
 4. **Runtime Environment**:
    - **Orca**: Detected if `ORCA_CLI_COMMAND` / `ORCA_TERMINAL_HANDLE` is set, Orca's `orchestration` skill is installed, or user explicitly invokes Orca.
@@ -58,8 +58,8 @@ Triggers: `help`, `-h`, `--help`, `?`, `帮助`, `用法`, `怎么用`, `说明`
 | **S0** | Cold Start / Inception | Empty repo or no Spec; fuzzy idea | `/setup-matt-pocock-skills` (if unconfigured) → `/grill-with-docs` → `/to-spec` (same session) |
 | **S1** | Architecture Pending | Spec exists; `docs/ARCHITECTURE.md` missing or outdated | `/spark-architecture-design` (with `codebase-design`; `/prototype` if high-risk spike needed) |
 | **S2** | Task Slicing Pending | Spec + `docs/ARCHITECTURE.md` ready; no tickets | `/to-tickets` (Ticket #1 MUST be Walking Skeleton + Composition Root + dependency guardrails) |
-| **S3** | Active Dev & Verify | Open tickets exist | **S3a** (skeleton done, no verifier): `/create-verification-skill`. **S3b** (per ticket, fresh session): `/implement` (`tdd` + `code-review`) → project verifier. **S3c** (bug): `/diagnosing-bugs` → `/correct`. |
-| **S4** | Maintenance / Evolution | Runnable app, no active sprint tickets | **S4a Bug**: `/diagnosing-bugs` → `/tdd` → `/code-review` → verifier → `/correct`. **S4b Small feature**: `/grill-me` → `/implement` → verifier → `/maintain-verification-skill`. **S4c Major feature**: Re-enter S0 → S1 → S2 → S3. |
+| **S3** | Active Dev & Verify | Open tickets exist | **S3a** (skeleton done, no verifier): `/create-verification-skill`. **S3b** (per ticket, fresh session): `/implement` (`tdd` + `code-review`, honoring `docs/adr/INDEX.md`) → project verifier. **S3c** (bug): `/diagnosing-bugs` → `/correct`. |
+| **S4** | Maintenance / Evolution | Runnable app, no active sprint tickets | **S4a Bug**: `/diagnosing-bugs` (honoring `docs/adr/INDEX.md`) → `/tdd` → `/code-review` → verifier → `/correct`. **S4b Small feature**: `/grill-me` → `/implement` → verifier → `/maintain-verification-skill`. **S4c Major feature**: Re-enter S0 → S1 → S2 → S3. |
 | **S5** | Audit / Retro / Handoff | Milestone, drift, bloat, or wrap-up | `/improve-codebase-architecture` (fresh session) / `/retro` (same session) / `/correct` / `/maintain-verification-skill` / `/handoff` |
 
 ---
@@ -70,10 +70,10 @@ Designed for "Spec is ready → run S1/S2/S3 autonomously → deliver final acce
 
 ### 4.1 Architecture Decision Gate
 - If Spec does not exist (S0): **Do NOT autopilot vague requirements.** Run S0 interactively first (`grill-with-docs` → `to-spec`), then resume `auto`.
-- If `docs/ARCHITECTURE.md` is missing/stale (S1): Run `/spark-architecture-design`.
-  - After `/spark-architecture-design` writes `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md`, run its 4-Lens Adversarial Review (in Orca, dispatch a fresh read-only Reviewer worker—optionally using a different model—before pausing for the user's S1 approval gate).
-  - **Default (`auto`)**: **PAUSE ONCE** after generating `docs/ARCHITECTURE.md`. Present a concise architecture summary (layers, pattern map, callback registry, dependency-check tool) and wait for a single user "go / 确认" before starting S2–S3.
-  - **Full (`auto --full`)**: Skip the S1 pause (appropriate for small/well-bounded projects) and proceed straight to S2.
+- If `docs/ARCHITECTURE.md` is missing/stale (S1): Run `/spark-architecture-design` through Step 4 (`docs/ARCHITECTURE.md` + `docs/adr/INDEX.md`).
+  - **Single-Pass 4-Lens Review**: In Orca, the Coordinator dispatches Step 4.5 (4-Lens Adversarial Review) once to a fresh read-only Reviewer worker (optionally a different model) and feeds any High/Blocker findings back for resolution before pausing. Outside Orca, let `/spark-architecture-design` run Step 4.5 directly.
+  - **Default (`auto`)**: **PAUSE ONCE** after the review passes. Present a concise summary (layers, pattern map, callback registry, dependency-check tool, `Review Notes`, and `docs/adr/INDEX.md` table) and wait for a single user "go / 确认" before starting S2–S3.
+  - **Full (`auto --full`)**: Skip the S1 pause (for small/well-bounded projects) and proceed straight to S2.
 
 ### 4.2 Clean-Context Execution Strategy (Runtime-Adaptive)
 NEVER cram an entire multi-ticket build into one bloated conversation.
@@ -135,25 +135,26 @@ Ask concisely (max 10 lines): **Observed State** (2–3 bullets) + **2–4 numbe
 | Skill | Category | Loop / Phase | Role & Trigger |
 |---|---|---|---|
 | `setup-matt-pocock-skills` | Setup | Pre-S0 | Configure Spec/Ticket destination & doc paths |
-| `grill-with-docs` | Entry | Outer (S0, S4c) | Structured requirement interview; writes `GLOSSARY.md` & ADRs |
+| `grill-with-docs` | Entry | Outer (S0, S4c) | Structured requirement interview; writes `GLOSSARY.md` & initial ADRs |
 | `grill-me` | Entry | Fast-track (S0, S4b) | Lightweight requirement interrogation without full doc scaffolding |
-| `grilling` | Core Engine | Companion | Underlying questioning engine required by `grill-with-docs`, `grill-me`, `spark-architecture-design`, `improve-codebase-architecture` |
-| `domain-modeling` | Core Engine | Companion | Manages `GLOSSARY.md` & `docs/adr/`; required by `grill-with-docs` |
-| `to-spec` | Entry | Outer (S0, S4c) | Distills aligned conversation into structured Spec without re-asking |
-| `spark-architecture-design` | Entry | Outer (S1, S4c) | Produces `docs/ARCHITECTURE.md` (strict OOP, unidirectional layers, parallel utilities, high-craft patterns, callback IoC) |
-| `codebase-design` | Core Engine | Companion | Deep-module design discipline paired with `spark-architecture-design` & refactoring |
-| `prototype` | Entry (Opt.) | Outer (S1) | Disposable spike to validate risky mechanics/perf before locking architecture |
-| `to-tickets` | Entry | Outer (S2, S4c) | Slices Spec + Architecture into vertical, dependency-ordered tickets |
-| `create-verification-skill` | Entry | Outer→Inner (S3a) | Generates project-specific end-to-end runtime verification skill + Feature Map |
-| `implement` | Entry | Inner (S3b, S4b) | Executes one ticket end-to-end; orchestrates `tdd` and `code-review` |
-| `tdd` | Core / Entry | Inner (S3b, S4a) | Seam-first Red-Green-Refactor unit/behavior testing |
-| `code-review` | Core / Entry | Inner (S3b, S4a) | Reviews diff against coding standards, Spec, and `docs/ARCHITECTURE.md` |
-| `diagnosing-bugs` | Entry | Inner / Maint (S3c, S4a) | Evidence-based bug root-cause isolation, fix, and regression testing |
-| `maintain-verification-skill` | Entry | Maint (S4b, S5) | Syncs and re-runs the project verification skill after code/flow changes |
-| `improve-codebase-architecture` | Entry | Periodic (S5) | Audits whole codebase for shallow modules & churn hotspots; outputs HTML comparison report |
-| `retro` | Entry | Wrap-up (S5) | Reviews completed session for wasted tool calls, navigation friction, and workflow leaks |
-| `correct` | Entry | Wrap-up / Maint (S3c, S4a, S5) | Pushes recurring AI mistakes down the inverted pyramid (architecture → types → lint → tests → docs) |
-| `handoff` | Entry | Cross-Session | Packages state & doc pointers cleanly when switching sessions or nearing context limits |
+| `grilling` | Core Engine | Companion | Questioning engine for `grill-*`, `spark-architecture-design`, `improve-codebase-architecture` |
+| `domain-modeling` | Core Engine | Companion | Maintains `GLOSSARY.md` & `docs/adr/` |
+| `to-spec` | Entry | Outer (S0, S4c) | Distills aligned dialogue into Spec without re-asking |
+| `spark-architecture-design` | Entry | Outer (S1, S4c) | Produces `docs/ARCHITECTURE.md`, `docs/adr/INDEX.md`, and 4-Lens Adversarial Review |
+| `codebase-design` | Core Engine | Companion | Deep-module craft paired with architecture & refactoring |
+| `prototype` | Entry (Opt.) | Outer (S1) | Disposable spike for unproven mechanics/perf |
+| `to-tickets` | Entry | Outer (S2, S4c) | Slices Spec + Architecture into dependency-ordered vertical tickets |
+| `create-verification-skill` | Entry | Foundation (S3a) | Builds project-specific E2E runtime verification skill + Feature Map |
+| `implement` | Entry | Inner (S3b, S4b) | Delivers one ticket end-to-end (`tdd` + `code-review`) honoring `docs/adr/INDEX.md` |
+| `tdd` | Core / Entry | Inner (S3b, S4a) | Seam-first Red-Green-Refactor testing |
+| `code-review` | Core / Entry | Inner (S3b, S4a) | Diff review vs. Spec, `docs/ARCHITECTURE.md`, `Accepted` ADRs, and anti-test-weakening rules |
+| `diagnosing-bugs` | Entry | Inner / Maint (S3c, S4a) | Evidence-based root-cause isolation, fix, and regression test |
+| `maintain-verification-skill` | Entry | Maint (S4b, S5) | Syncs project verification skill after flow/code changes |
+| `improve-codebase-architecture` | Entry | Periodic (S5) | Whole-codebase shallow-module audit + HTML report |
+| `retro` | Entry | Wrap-up (S5) | Audits session friction and wasted tool calls |
+| `correct` | Entry | Wrap-up / Maint | Locks recurring errors into architecture/types/lint/tests |
+| `handoff` | Entry | Cross-Session | Packages context pointers cleanly across sessions |
+| `orchestration` *(Orca)* | Runtime | Auto (S3) | Orca-native Run / Task / worktree-isolated Worker coordination (`<ORCA> skills get orchestration --full`) |
 
 *(Plus the generated **Project-Specific Verification Skill** created in S3a and executed during S3b / S4a / S4b.)*
 
@@ -161,22 +162,19 @@ Ask concisely (max 10 lines): **Observed State** (2–3 bullets) + **2–4 numbe
 
 ## 7. Session & Context Hygiene Rules
 
-Always enforce these session boundaries when guiding transitions:
-- **Session A (Alignment)**: `grill-with-docs` → `to-spec` stay in the same session so `to-spec` reads the full dialogue directly.
-- **Fresh Session for Architecture**: Run `spark-architecture-design` cleanly from Spec + `GLOSSARY.md` + ADRs.
-- **Fresh Session per Ticket**: Never pile multiple tickets into one bloated chat; finish one ticket (code + test + verify), then suggest `/handoff` (if partial) or a clean new session for the next ticket.
-- **Fresh Session for Architecture Audit**: Always run `improve-codebase-architecture` in a clean session.
-- **Same Session for Retro**: Run `retro` at the end of the session you want to audit (while its tool trace is still in context).
+- `grill-with-docs` → `to-spec`: **same session** so `to-spec` reads the full dialogue directly.
+- `spark-architecture-design`: **fresh session** from Spec + `GLOSSARY.md` + `docs/adr/INDEX.md`.
+- Each Ticket (`implement` + verify): **isolated fresh context** (Orca worktree worker, subagent, or fresh chat; use `/handoff` if a single session grows heavy).
+- `improve-codebase-architecture`: **fresh session**.
+- `retro`: **end of the target session** while tool trace is still in context.
 
 ---
 
-## 8. Router Output Format (When Triggered)
+## 8. Router Output Format (Outside Help Mode)
 
-Every time `/spark-code-flow` is invoked, respond concisely in this structure before launching the next skill:
-
-1. **当前阶段判断**：`<State ID + 中文阶段名>`（附 1–2 行仓库/上下文判据）
-2. **推荐执行链路**：明确写出本步调用的 Skill 以及上下游衔接（例如：`执行 /spark-architecture-design → 完成后切新会话跑 /to-tickets`）
-3. **会话建议**：留在当前会话 / 建议先 `/handoff` 后开新会话
-4. **下一步动作**：
-   - 若状态明确且与用户指令一致：直接说明将切入对应 Skill 并开始执行。
-   - 若存在歧义（命中 Section 5）：列出 2–4 个带编号的清晰选项，等待用户拍板。
+- **Interactive Mode**: Output concisely before launching the next skill:
+  1. **当前阶段判断**：`<State ID + 中文阶段名>`（附 1–2 行仓库/上下文判据）
+  2. **推荐执行链路**：明确写出本步调用的 Skill 以及上下游衔接
+  3. **会话建议**：留在当前会话 / 建议先 `/handoff` 后开新会话
+  4. **下一步动作**：状态明确则直接切入执行；命中 Section 5 歧义门禁则列 2–4 个编号选项等用户拍板。
+- **Autopilot Mode**: Output a 4-line **Autopilot Plan** (`检测环境` / `当前起点` / `S1 架构确认门禁状态` / `熔断与裁判规则`), then immediately begin coordinating without unnecessary chatter.

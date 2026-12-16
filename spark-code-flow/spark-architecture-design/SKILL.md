@@ -84,15 +84,6 @@ Present a concise structural summary first (layer diagram, parallel utility modu
 ### Step 3: Write `docs/ARCHITECTURE.md`
 Once aligned, write (or update) `docs/ARCHITECTURE.md` containing ALL 7 sections defined in Section 4 below.
 
-### Step 3.5: Adversarial Multi-Lens Design Review (Mandatory Before Locking)
-Before finalizing the blueprint, audit `docs/ARCHITECTURE.md` strictly from **4 adversarial engineering lenses** (if running inside Orca / multi-agent mode, prefer dispatching this review to a fresh read-only worker to eliminate confirmation bias):
-1. **Boundary & Layering Auditor**: Hunt for hidden upward dependencies, utility-layer pollution, leaky abstractions, or wiring scattered outside the Composition Root.
-2. **Callback & Concurrency Red-Teamer**: Attack every entry in the Callback Registry for re-entrancy hazards, lock-held-during-callback deadlocks, unregister/teardown races, and null-callback behavior.
-3. **Anti-Overengineering Skeptic (paired with `codebase-design`)**: Challenge every chosen design pattern—delete any shallow pass-through wrapper or pattern not justified by a real Spec volatility point.
-4. **Testability & Verification Reviewer**: Verify every seam can be unit-tested in isolation (`/tdd`) and Ticket #1 can cleanly wire automated dependency checks + runtime verification.
-
-Resolve all **High/Blocker** findings directly in `docs/ARCHITECTURE.md`, and append a concise `Review Notes` summary (findings fixed + accepted trade-offs) for the human decision gate.
-
 ### Step 4: Record Lightweight ADRs & Maintain `docs/adr/INDEX.md`
 For every irreversible architectural choice (layering rules, key design patterns, callback threading model, storage/protocol/library choices, rejected shortcuts), create a compact numbered file `docs/adr/NNNN-short-slug.md` (max ~30 lines each) using this exact structure:
 
@@ -105,6 +96,17 @@ For every irreversible architectural choice (layering rules, key design patterns
 Immediately update `docs/adr/INDEX.md` with a single-line summary table:
 `| ID | Status | Title | Core Constraint (One-Liner) |`
 So downstream ticket workers can scan all locked decisions in one read.
+
+### Step 4.5: Adversarial Multi-Lens Design Review (Mandatory Before Locking)
+Audit BOTH `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md` from **4 adversarial engineering lenses**:
+1. **Boundary & Layering Auditor**: Hunt for hidden upward dependencies, utility-layer pollution, leaky abstractions, or wiring scattered outside the Composition Root.
+2. **Callback & Concurrency Red-Teamer**: Attack every entry in the Callback Registry for re-entrancy hazards, lock-held-during-callback deadlocks, unregister/teardown races, and null-callback behavior.
+3. **Anti-Overengineering Skeptic (paired with `codebase-design`)**: Challenge every chosen design pattern—delete any shallow pass-through wrapper or pattern not justified by a real Spec volatility point.
+4. **Testability & ADR Integrity Reviewer**: Verify every seam can be unit-tested in isolation (`/tdd`), Ticket #1 can cleanly wire automated dependency checks + runtime verification, and every locked ADR lists explicit Forbidden Shortcuts.
+
+*Execution Ownership*: If invoked standalone, perform this 4-lens audit here. If invoked by `/spark-code-flow auto` inside Orca, defer execution of this step to the Orca Coordinator so a fresh read-only Reviewer worker runs it once without duplication.
+
+Resolve all **High/Blocker** findings directly in `docs/ARCHITECTURE.md` and affected ADRs, and append a concise `Review Notes` summary (findings fixed + accepted trade-offs) for the human decision gate.
 
 ### Step 5: Run Exit Gate & Hand Off Downstream
 Verify every item in the Exit Gate checklist (Section 5). When passed, report readiness and explicitly guide the next step:
@@ -159,3 +161,5 @@ Do NOT declare the architecture complete until all boxes are verified:
 - [ ] Every lower-to-upper data fetch or notification is modeled as a lower-defined callback/interface registered by the upper layer via the Composition Root, with lifecycle and re-entrancy rules specified.
 - [ ] Automated boundary enforcement (`/correct`), TDD seams (`/tdd`), and runtime hooks (`/create-verification-skill`) are documented.
 - [ ] Boundaries are concrete enough for `/to-tickets` to slice vertical tickets directly without guesswork.
+- [ ] All irreversible architectural decisions are logged in `docs/adr/NNNN-*.md` (including explicit Forbidden Shortcuts) and indexed in `docs/adr/INDEX.md`.
+- [ ] The 4-Lens Adversarial Design Review (Step 4.5) has passed with all High/Blocker findings resolved and `Review Notes` appended.

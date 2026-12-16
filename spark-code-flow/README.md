@@ -208,6 +208,10 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
    - 下层需要拉取上层数据或向上层通知事件时，**由下层定义抽象回调/接口并暴露注册入口，由上层实现并在专用的装配层（Composition Root）统一注册**。
    - 登记每条回调通道的模式（Pull/Push）、签名、注册/反注册生命周期及线程与重入规则（如调用回调前释放内部锁）。
 
+> **架构锁盘前的两道防腐化机制**：
+> - **轻量 ADR + 索引表（`docs/adr/INDEX.md`）**：所有不可逆决策均落盘为约 30 行的编号 ADR，并强制写明「禁止回退的捷径（Forbidden Shortcuts）」，同时维护单页 `docs/adr/INDEX.md` 供下游 Worker 一次扫描。
+> - **4 视角工程红队评审**：锁盘前从「边界与依赖」「并发与回调死锁」「反过度设计」「可测性与 ADR 完整性」4 个对抗视角审查架构文档与 ADR（在 Orca 下由 Coordinator 派发独立只读 Worker 执行一次），消除自写自审盲区。
+
 ---
 
 ## 自动化质量护栏：机械裁判与熔断机制
@@ -220,14 +224,14 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
 ### 2. 单 Ticket 四重机械裁判（每单完成前必须全过）
 1. **单测全绿**：按 `/implement` → `/tdd` 完成行为驱动测试；
 2. **反弱化测试审计**：禁止删除已有测试/断言、加 `skip`/`xfail`、放宽校验或 mock 掉被测核心逻辑来凑绿灯；
-3. **架构与静态检查通过**：依赖边界检查、类型检查与 Linter 均退出 0；
+3. **架构、ADR 与静态检查通过**：依赖边界检查、类型检查与 Linter 均退出 0，且每次改动前必读 `docs/adr/INDEX.md`，遵守所有 `Accepted` ADR；
 4. **运行时取证**：运行项目专属验证 Skill，产出真实可观测的运行证据（日志、命令输出或截图）。
 
 ### 3. 非阻塞决策与 3 次失败熔断
 - **局部可逆决策不卡人**：命名、内部辅助结构等小细节按架构文档选最优方案推进，并汇总到最终验收报告的 `Assumptions Made` 列表供人工快速审阅。
 - **强制熔断（Circuit Breaker）**：命中以下任一条件立即停止受影响 Ticket 并写入 `BLOCKED.md`（记录报错命令、3 轮排查假设与待选方案）：
   - 同一 Ticket 经 3 轮修复（含 `/diagnosing-bugs`）仍未通过检验；
-  - Spec 与 `docs/ARCHITECTURE.md` 存在硬冲突；
+  - **Spec / 架构 / ADR 硬冲突**：任何 Worker 不得为了跑绿测试而静默推翻 `Accepted` ADR；遇阻立即熔断写入 `BLOCKED.md` 并给出替代 ADR 方案交人工拍板；
   - 缺少外部凭证、需要不可逆破坏性操作或外部付费调用；
   - 检测到弱化测试或绕过边界检查的企图。
 
@@ -274,7 +278,7 @@ S1 阶段产出包含 7 个强制章节的 `docs/ARCHITECTURE.md`，约束后续
 
 本目录整合了自建 Skill 与以下开源项目的社区 Skill，特此致谢并保留原归属：
 
-- **自建 Skill（`spark-code-flow`、`spark-architecture-design` 及本文档）**：采用 `<请替换为你的协议，如 MIT>` 协议开源。
+- **自建 Skill（`spark-code-flow`、`spark-architecture-design` 及本文档）**：采用 [MIT](../LICENSE) 协议开源。
 - **Matt Pocock 系列（16 个 Skill）**：源自 [mattpocock/skills](https://github.com/mattpocock/skills)，遵循原仓库开源协议。
 - **Lauren Tan / @poteto P-Stack 系列（3 个 Skill：`create-verification-skill`、`maintain-verification-skill`、`correct`）**：源自 [cursor/plugins (`pstack`)](https://github.com/cursor/plugins)，遵循原仓库开源协议。
 - **Orca 编排适配（可选运行时依赖）**：参考 [stablyai/orca](https://github.com/stablyai/orca)。
