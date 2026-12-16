@@ -1,0 +1,5 @@
+interface:
+  display_name: "Spark Architecture Design"
+  short_description: "Strict layered OOP architecture, patterns, IoC, and ADRs"
+policy:
+  allow_implicit_invocation: false

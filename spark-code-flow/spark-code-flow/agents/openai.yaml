@@ -1,0 +1,5 @@
+interface:
+  display_name: "Spark Code Flow"
+  short_description: "State-aware workflow router, help index, and autopilot"
+policy:
+  allow_implicit_invocation: false
