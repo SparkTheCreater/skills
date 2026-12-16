@@ -141,11 +141,12 @@ npx skills add https://github.com/stablyai/orca --skill orchestration --global
 ### 第三步：初始化目标项目（每个新项目只需一次）
 
 1. 在目标项目内运行 `/setup-matt-pocock-skills`，选定 Spec 和 Ticket 的存放方式（GitHub Issues、Linear 或本地 `.scratch/`）。
-2. *(推荐)* 在目标项目根目录的 `CLAUDE.md` 或 `AGENTS.md` 中补上 2 行轻量路由提示：
+2. *(推荐)* 在目标项目根目录的 `CLAUDE.md` 或 `AGENTS.md` 中补上 3 行轻量路由提示：
 
 ```markdown
 - Workflow orchestrator: invoke `/spark-code-flow` when starting a new session, switching phases, or unsure which skill applies.
 - Architecture source of truth: `docs/ARCHITECTURE.md` (strict unidirectional layering, leaf parallel utilities, callback IoC).
+- Decision guardrails: read `docs/adr/INDEX.md` before structural edits or bug fixes; never silently overturn an `Accepted` ADR—escalate or propose a superseding ADR instead.
 ```
 
 ---
