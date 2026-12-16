@@ -97,6 +97,8 @@ Immediately update `docs/adr/INDEX.md` with a single-line summary table:
 `| ID | Status | Title | Core Constraint (One-Liner) |`
 So downstream ticket workers can scan all locked decisions in one read.
 
+If `domain-modeling` already created initial ADRs during S0, preserve their existing numbering/paths, backfill any missing `Rejected Alternatives & Forbidden Shortcuts` where critical, and include ALL S0 + S1 ADRs in `docs/adr/INDEX.md`.
+
 ### Step 4.5: Adversarial Multi-Lens Design Review (Mandatory Before Locking)
 Audit BOTH `docs/ARCHITECTURE.md` and `docs/adr/INDEX.md` from **4 adversarial engineering lenses**:
 1. **Boundary & Layering Auditor**: Hunt for hidden upward dependencies, utility-layer pollution, leaky abstractions, or wiring scattered outside the Composition Root.

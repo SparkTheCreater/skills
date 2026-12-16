@@ -71,7 +71,7 @@ Designed for "Spec is ready → run S1/S2/S3 autonomously → deliver final acce
 ### 4.1 Architecture Decision Gate
 - If Spec does not exist (S0): **Do NOT autopilot vague requirements.** Run S0 interactively first (`grill-with-docs` → `to-spec`), then resume `auto`.
 - If `docs/ARCHITECTURE.md` is missing/stale (S1): Run `/spark-architecture-design` through Step 4 (`docs/ARCHITECTURE.md` + `docs/adr/INDEX.md`).
-  - **Single-Pass 4-Lens Review**: In Orca, the Coordinator dispatches Step 4.5 (4-Lens Adversarial Review) once to a fresh read-only Reviewer worker (optionally a different model) and feeds any High/Blocker findings back for resolution before pausing. Outside Orca, let `/spark-architecture-design` run Step 4.5 directly.
+  - **Single-Pass 4-Lens Review**: In Orca, the Coordinator dispatches Step 4.5 (4-Lens Adversarial Review) once to a fresh read-only Reviewer worker (optionally a different model), feeds any High/Blocker findings back for resolution, and completes Step 5 (Exit Gate + project `CLAUDE.md`/`AGENTS.md` guardrail bootstrap) before pausing. Outside Orca, let `/spark-architecture-design` run Steps 4.5 and 5 directly.
   - **Default (`auto`)**: **PAUSE ONCE** after the review passes. Present a concise summary (layers, pattern map, callback registry, dependency-check tool, `Review Notes`, and `docs/adr/INDEX.md` table) and wait for a single user "go / 确认" before starting S2–S3.
   - **Full (`auto --full`)**: Skip the S1 pause (for small/well-bounded projects) and proceed straight to S2.
 
