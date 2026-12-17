@@ -158,8 +158,15 @@ async function selectGeminiMode(page, { model = "Neon", thinking = "高" } = {})
         : wantMed
           ? 'loc=role:menuitemradio[name*="深度适中"]'
           : 'loc=role:menuitemradio[name*="快速、高效"]';
-      await page.click(selector);
-      await new Promise((r) => setTimeout(r, 350));
+      const targetPhrase = wantHigh ? "超级详尽" : wantMed ? "深度适中" : "快速、高效";
+      const alreadyChecked = await page.evaluate((phrase) => {
+        const item = [...document.querySelectorAll('[role="menuitemradio"]')].find((el) => el.innerText?.includes(phrase));
+        return item?.getAttribute("aria-checked") === "true";
+      }, targetPhrase);
+      if (!alreadyChecked) {
+        await page.click(selector);
+        await new Promise((r) => setTimeout(r, 350));
+      }
     }
   }
 
@@ -325,6 +332,71 @@ async function extractLatestGeminiMarkdown(page) {
   });
 }
 
+// Poll generation state. NOTE (2026-12-17 live finding): during the long
+// "thinking" phase of a big Neon/High review, `thinking-dots-animation` and
+// `pending-request` may both be absent while the reply body is still empty
+// (message-content textContent length 0, only a visible 停止回答 button).
+// The old single waitForFunction keyed on those selectors + a 250s cap
+// therefore threw away large code-review runs. Completion must instead be
+// judged by: a newer model-response exists, its body is non-empty, no stop
+// button is visible, and the body length is stable across consecutive polls.
+async function geminiGenerationState(page) {
+  return await page.evaluate(() => {
+    const resps = [...document.querySelectorAll("model-response")];
+    const last = resps[resps.length - 1];
+    const mc = last ? last.querySelector("message-content") : null;
+    const bodyLen = mc
+      ? (mc.textContent || "").trim().length
+      : last
+        ? (last.textContent || "").trim().replace(/^Gemini 说\s*/, "").length
+        : 0;
+    const stopBtn = [...document.querySelectorAll("button")].find(
+      (b) => /停止|Stop/i.test(b.getAttribute("aria-label") || "") && b.offsetParent !== null
+    );
+    return {
+      respCount: resps.length,
+      bodyLen,
+      generating: Boolean(stopBtn),
+      hasDots: !!document.querySelector("thinking-dots-animation"),
+      hasPending: !!document.querySelector("pending-request"),
+    };
+  });
+}
+
+async function waitForGeminiComplete(page, { prevRespCount = 0, timeoutMs = 900000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let stablePolls = 0;
+  let lastLen = -1;
+  let state = null;
+  while (true) {
+    state = await geminiGenerationState(page);
+    const hasNewBody = state.respCount > prevRespCount && state.bodyLen > 0;
+    if (hasNewBody && !state.generating) {
+      if (state.bodyLen === lastLen) stablePolls += 1;
+      else stablePolls = 0;
+      if (stablePolls >= 1) return state; // same length on 2 consecutive polls
+    } else {
+      stablePolls = 0;
+    }
+    lastLen = state.bodyLen;
+    if (Date.now() >= deadline) {
+      const err = new Error(
+        `[GEMINI_TIMEOUT_SALVAGE] Gemini did not finish within ${timeoutMs}ms ` +
+          `(respCount=${state.respCount} prev=${prevRespCount} bodyLen=${state.bodyLen} generating=${state.generating}). ` +
+          `The chat keeps generating server-side: do NOT finish/close the space. ` +
+          `Resume later with resumeGeminiChat({ chatUrl, spaceName, outFile }) from the same space.`
+      );
+      err.code = "GEMINI_TIMEOUT_SALVAGE";
+      err.timeoutMs = timeoutMs;
+      err.partialLength = state.bodyLen;
+      err.generating = state.generating;
+      err.respCount = state.respCount;
+      throw err;
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+
 export async function consultGemini(options = {}) {
   const {
     spaceName = "web-gemini-brain",
@@ -345,7 +417,11 @@ export async function consultGemini(options = {}) {
     rawAttachments = [],
     outFile = "",
     saveCodeTo = "",
-    timeoutMs = 180000,
+    // Big Neon/High code reviews routinely think longer than 250s before the
+    // first token streams (observed 2026-12-17: 66KB bundle still generating,
+    // body empty, 20+ min after send). Default cap is now 15 min; callers run
+    // this via a shell whose own timeout must exceed timeoutMs (see SKILL.md).
+    timeoutMs = 900000,
   } = options;
 
   const task = await acquireSpace(spaceName);
@@ -419,20 +495,33 @@ export async function consultGemini(options = {}) {
   );
   await page.click('css=button[aria-label="发送"]');
 
-  // 6. Wait for streaming & thinking to finish
-  await page.waitForFunction(
-    (prevCount) => {
-      const hasDots = !!document.querySelector("thinking-dots-animation");
-      const hasPending = !!document.querySelector("pending-request");
-      const stopBtn = [...document.querySelectorAll("button")].find(
-        (b) => /停止/.test(b.getAttribute("aria-label") || "") && b.offsetParent !== null
-      );
-      const resps = document.querySelectorAll("model-response");
-      return !hasDots && !hasPending && !stopBtn && resps.length > prevCount;
-    },
-    prevRespCount,
-    { timeout: timeoutMs }
-  );
+  // 6. Wait for thinking & streaming to finish (stability-based; see
+  // waitForGeminiComplete). On timeout the error carries code/chatUrl props
+  // so the caller can salvage with resumeGeminiChat instead of losing the run.
+  try {
+    await waitForGeminiComplete(page, { prevRespCount, timeoutMs });
+  } catch (err) {
+    if (err && err.code === "GEMINI_TIMEOUT_SALVAGE") {
+      err.chatUrl = await page.url().catch(() => "");
+      err.spaceName = spaceName;
+      err.bundleSummary = bundleSummary;
+      // Preserve whatever partial body exists without pretending it is final.
+      const partial = await extractLatestGeminiMarkdown(page).catch(() => "");
+      if (partial && partial.trim()) {
+        err.partialFile = "";
+        try {
+          const pDir = outFile ? path.dirname(path.resolve(outFile)) : path.join(os.tmpdir(), "web-gemini");
+          await fs.mkdir(pDir, { recursive: true });
+          const pPath = (outFile ? path.resolve(outFile).replace(/\.md$/i, "") : path.join(pDir, `gemini-partial-${Date.now()}`)) + ".partial.md";
+          await fs.writeFile(pPath, partial + "\n", "utf8");
+          err.partialFile = pPath.replace(/\\/g, "/");
+        } catch {
+          err.partialFile = "";
+        }
+      }
+    }
+    throw err;
+  }
   await new Promise((r) => setTimeout(r, 1500));
 
   // 7. Extract clean Markdown reply
@@ -476,12 +565,201 @@ export async function consultGemini(options = {}) {
     chatUrl: await page.url(),
     activeMode,
     bundleSummary,
+    // >~100KB bundles at Neon/High can think for 10+ min before streaming and
+    // produce very long outputs; prefer per-module reviews (see SKILL.md).
+    bundleBytes: bundleSummary ? bundleSummary.totalBytes : 0,
+    largeBundleWarning:
+      bundleSummary && bundleSummary.totalBytes > 100 * 1024
+        ? `Bundle is ${bundleSummary.totalBytes} bytes; consider splitting the review per module/file instead of one exhaustive pass.`
+        : "",
     replyFile: savedReplyPath,
     replyPreview: replyMarkdown.slice(0, 600),
     replyLength: replyMarkdown.length,
     canvasFile: savedCanvasPath,
     canvasSuggestedName,
   };
+}
+
+// Salvage/resume a chat whose consultGemini timed out (or whose agent shell
+// was killed) while Gemini kept generating server-side. Reopens the chat by
+// URL in the SAME space, waits for completion by body-length stability, then
+// extracts to outFile. Never sends a new prompt. If it is still generating
+// after timeoutMs, throws the same GEMINI_TIMEOUT_SALVAGE error (with
+// chatUrl) and leaves the space open — call again later.
+export async function resumeGeminiChat(options = {}) {
+  const {
+    spaceName = "web-gemini-brain",
+    chatUrl = "",
+    outFile = "",
+    timeoutMs = 900000,
+  } = options;
+  if (!chatUrl) throw new Error("resumeGeminiChat requires `chatUrl` (from err.chatUrl or the browser address bar).");
+
+  const task = await acquireSpace(spaceName);
+  const page = task.page("p1");
+  await gotoCommitSafe(page, chatUrl);
+  await checkAuthOrCaptcha(task, page);
+  await page.waitForSelector("model-response", { timeout: 30000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelectorAll("model-response").length > 0, undefined, { timeout: 30000 }).catch(() => {});
+
+  const before = await geminiGenerationState(page).catch(() => ({ respCount: 0, bodyLen: 0, generating: false }));
+  // Treat the existing last response as the target one.
+  const prevRespCount = Math.max(0, before.respCount - 1);
+  const finalState = await waitForGeminiComplete(page, { prevRespCount, timeoutMs }).catch((err) => {
+    if (err && err.code === "GEMINI_TIMEOUT_SALVAGE") {
+      err.chatUrl = chatUrl;
+      err.spaceName = spaceName;
+    }
+    throw err;
+  });
+
+  const replyMarkdown = await extractLatestGeminiMarkdown(page);
+  const outDir = outFile ? path.dirname(path.resolve(outFile)) : path.join(os.tmpdir(), "web-gemini");
+  await fs.mkdir(outDir, { recursive: true });
+  const savedReplyPath = (outFile ? path.resolve(outFile) : path.join(outDir, `gemini-reply-${Date.now()}.md`)).replace(/\\/g, "/");
+  await fs.writeFile(savedReplyPath, replyMarkdown + "\n", "utf8");
+
+  return {
+    chatUrl: await page.url(),
+    resumed: true,
+    wasGeneratingOnResume: before.generating,
+    replyFile: savedReplyPath,
+    replyPreview: replyMarkdown.slice(0, 600),
+    replyLength: replyMarkdown.length,
+    bodyLen: finalState.bodyLen,
+  };
+}
+
+// Delete a Gemini conversation created by this task so the user's chat list
+// stays clean. Call ONLY after the reply has been extracted locally. Opens
+// chatUrl in the space's p1, uses 对话操作菜单 -> 删除 -> confirm 删除.
+// Menu and dialog render inline; labels are leaf <span class="label">.
+export async function deleteGeminiChat(options = {}) {
+  const { spaceName = "web-gemini-brain", chatUrl = "" } = options;
+  if (!/gemini\.google\.com\/app\/[A-Za-z0-9]+/.test(chatUrl)) {
+    return { deleted: false, note: "no conversation url (not a /app/<id> chat); nothing to delete", chatUrl };
+  }
+  const chatId = chatUrl.match(/\/app\/([A-Za-z0-9]+)/)[1];
+  const task = await acquireSpace(spaceName);
+  const page = task.page("p1");
+  await gotoCommitSafe(page, chatUrl);
+  await checkAuthOrCaptcha(task, page);
+  await page.waitForFunction(() => document.querySelectorAll("user-query, model-response").length > 0, undefined, { timeout: 30000 }).catch(() => {});
+  await closeAllMenus(page);
+
+  const clickByText = (re, scope) => page.evaluate(({ src, scopeSel }) => {
+    const rx = new RegExp(src);
+    const roots = scopeSel ? [...document.querySelectorAll(scopeSel)] : [document];
+    for (const root of roots) {
+      const leaf = [...root.querySelectorAll("*")].find((e) =>
+        e.children.length === 0 && rx.test((e.textContent || "").trim()) && e.getClientRects().length > 0);
+      if (!leaf) continue;
+      (leaf.closest('button, [role="menuitem"], [role="button"], a') || leaf).click();
+      return true;
+    }
+    return false;
+  }, { src: re.source, scopeSel: scope || "" });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 1. open the conversation actions menu (real click; synthetic .click() was unreliable)
+  await page.click('css=button[aria-label*="对话操作"]');
+  await sleep(1200);
+
+  // 2. 删除 menu item
+  if (!(await clickByText(/^(删除|Delete)$/, ""))) {
+    await closeAllMenus(page);
+    throw new Error("deleteGeminiChat: 删除 menu item not found (Gemini UI changed?)");
+  }
+  await sleep(1000);
+
+  // 3. confirm dialog
+  if (!(await clickByText(/^(删除|Delete)$/, 'mat-dialog-container, [role="dialog"], [role="alertdialog"]'))) {
+    throw new Error("deleteGeminiChat: confirm dialog 删除 button not found");
+  }
+  await sleep(2500);
+
+  // 4. verify: not in sidebar list anymore
+  await page.goto("https://gemini.google.com/app").catch(() => {});
+  await sleep(3000);
+  const stillListed = await page.evaluate((id) => [...document.querySelectorAll('a[href*="/app/"]')].some((a) => a.href.includes(id)), chatId);
+  return { deleted: !stillListed, chatUrl };
+}
+
+// Delete a NotebookLM notebook created by this task so the account stays
+// clean. Call ONLY after the report/answer is saved locally AND the task's
+// local execution is fully complete. Home list card -> 项目操作 menu ->
+// 删除 -> confirm 删除 (permanent; also removes it from Gemini). Never call
+// for notebooks that existed before this task.
+export async function deleteNotebook(options = {}) {
+  const { spaceName = "web-gemini-brain", notebookUrl = "" } = options;
+  const m = String(notebookUrl).match(/notebook\.google\.com\/notebook\/([0-9a-fA-F-]{36})/);
+  if (!m) {
+    return { deleted: false, note: "no notebook url (not a /notebook/<uuid> url); nothing to delete", notebookUrl };
+  }
+  const notebookId = m[1];
+  const task = await acquireSpace(spaceName);
+  const page = task.page("p1");
+  await gotoCommitSafe(page, "https://notebook.google.com/");
+  await checkAuthOrCaptcha(task, page);
+  await page.waitForFunction(
+    () => document.querySelectorAll('a[href*="/notebook/"]').length > 0,
+    undefined,
+    { timeout: 25000 }
+  ).catch(() => {});
+  await closeAllMenus(page);
+
+  const clickByText = (re, scope) => page.evaluate(({ src, scopeSel }) => {
+    const rx = new RegExp(src);
+    const roots = scopeSel ? [...document.querySelectorAll(scopeSel)] : [document];
+    for (const root of roots) {
+      const leaf = [...root.querySelectorAll("*")].find((e) =>
+        e.children.length === 0 && rx.test((e.textContent || "").trim()) && e.getClientRects().length > 0);
+      if (!leaf) continue;
+      (leaf.closest('button, [role="menuitem"], [role="button"], a') || leaf).click();
+      return true;
+    }
+    return false;
+  }, { src: re.source, scopeSel: scope || "" });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 1. open this notebook card's 项目操作 menu (scoped by notebook id)
+  const menuOpened = await page.evaluate((id) => {
+    const a = [...document.querySelectorAll('a[href*="/notebook/"]')].find((x) => x.href.includes(id));
+    if (!a) return false;
+    let card = a;
+    for (let i = 0; i < 6 && card; i++) {
+      card = card.parentElement;
+      if (card && card.tagName === "MAT-CARD") break;
+    }
+    const b = [...(card || a.parentElement).querySelectorAll("button")].find((x) =>
+      (x.getAttribute("aria-label") || "") === "项目操作" || /more_vert|更多/.test(x.innerText || ""));
+    if (!b) return false;
+    b.click();
+    return true;
+  }, notebookId);
+  if (!menuOpened) {
+    throw new Error("deleteNotebook: 项目操作 menu button not found (notebook missing or UI changed?)");
+  }
+  await sleep(1500);
+
+  // 2. 删除 menu item
+  if (!(await clickByText(/^(删除|Delete)$/, ""))) {
+    await closeAllMenus(page);
+    throw new Error("deleteNotebook: 删除 menu item not found (NotebookLM UI changed?)");
+  }
+  await sleep(1500);
+
+  // 3. confirm dialog (permanent delete; no checkbox as of 2026-12)
+  if (!(await clickByText(/^(删除|Delete)$/, 'mat-dialog-container, [role="dialog"], [role="alertdialog"]'))) {
+    throw new Error("deleteNotebook: confirm dialog 删除 button not found");
+  }
+  await sleep(3500);
+
+  // 4. verify: notebook id no longer listed on home
+  await gotoCommitSafe(page, "https://notebook.google.com/").catch(() => {});
+  await sleep(2500);
+  const stillListed = await page.evaluate((id) => [...document.querySelectorAll('a[href*="/notebook/"]')].some((a) => a.href.includes(id)), notebookId);
+  return { deleted: !stillListed, notebookUrl };
 }
 
 export async function generateCanvas(options = {}) {

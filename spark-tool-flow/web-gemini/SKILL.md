@@ -17,6 +17,9 @@ Use the user's logged-in **Google Gemini Pro (`4 Neon` + `高 超级详尽`)**, 
    ego-browser nodejs -e "await import('file:///C:/Users/jhst/ego/<goal>-<YYYYMMDD-HHMM>/round-01.mjs')"
    ```
 4. **Always Finish the TaskSpace**: Once the goal is done, run a short finishing round (`round-02.mjs`) calling `finishBrainSpace()` (`keep: []` by default, or `keep: ["p1"]` only when the user asked to view the page/Canvas in browser). If `[HANDOFF_REQUIRED]` is thrown (login/CAPTCHA), stop immediately and ask the user to complete verification in `ego-browser`.
+5. **Long Neon/High Thinking = Salvage, Never Kill**: At `Neon + 高`, Gemini can spend **10+ minutes in an empty-body thinking phase** (no streamed text, no thinking-dots — only `停止回答` and a one-line thinking title) even for a tiny file, and longer for big bundles. `consultGemini` therefore defaults to `timeoutMs: 900000` and **throws `[GEMINI_TIMEOUT_SALVAGE]`** (with `err.chatUrl`, `err.spaceName`, `err.partialLength`) instead of losing the run. When that happens: **do NOT run the finishing round and do NOT close the space** — closing the tab mid-thinking permanently orphans the generation (observed 2026-12-17: chat `0e53a119…` still generating with empty body 30+ min after its space was finished, while a kept-open chat finished and was recovered). Instead, in a later round call `resumeGeminiChat({ spaceName, chatUrl, outFile })` and repeat until it returns. Also run the `ego-browser` round with a **shell timeout longer than `timeoutMs`** (a 120s agent shell timeout kills the round mid-thinking; the script's own wait is not the only clock).
+
+6. **Leave Web Chat/NotebookLM Clean (Delete Chats & Notebooks You Created)**: When the task is done and results are saved locally, **delete every conversation this task created** on gemini.google.com so the user's chat list stays clean. Collect each `res.chatUrl` (returned by `consultGemini` / `generateCanvas` / `resumeGeminiChat`; also `err.chatUrl` from salvage) and call `deleteGeminiChat({ spaceName, chatUrl })` in the finishing round **before** `finishBrainSpace`. Only after the reply/Canvas file is on disk and verified; never delete a chat that is still generating unless you are abandoning it; never touch chats you did not create. **NotebookLM notebooks created by this task get the same cleanup**: after the report/answer is saved locally **and the task's local execution is fully complete** (e.g. install/run verified — keep the notebook while you may still need to re-query it, and skip if the user asked to keep the page open), call `deleteNotebook({ spaceName, notebookUrl })` in the finishing round **before** `finishBrainSpace` to delete the notebook from the account (permanent; also removes it from Gemini). Collect each `notebookUrl` (page URL right after `新建笔记本`, or `res.notebookUrl` from `addSourcesToNotebook` / `queryNotebook`). Only delete notebooks **this task created** — never pre-existing/user notebooks; the locally saved report/synthesis files are the retained archive. `deleted:false` or an error is non-fatal: report it to the user with the notebook URL. `deleted:false` or an error is non-fatal: report it to the user with the chat URL.
 
 ---
 
@@ -46,6 +49,20 @@ console.log(JSON.stringify(res, null, 2));
 ```
 
 Then read `review.md` locally, finish the space (see **Finishing Round** below), apply the `Target -> Replacement` edits, and run the suggested verification command.
+
+**Large-bundle sizing**: if the packed bundle exceeds ~100KB (`bundleSummary.totalBytes` / `largeBundleWarning` in the result), split the review **per module/file** instead of one exhaustive pass over everything — one giant pass maximizes thinking time and output length, which is exactly what used to blow the old 250s cap. For long reviews pass an explicit `timeoutMs` (e.g. `900000`) and give the shell call an even longer timeout.
+
+**On `[GEMINI_TIMEOUT_SALVAGE]`**: the review is still generating server-side. Do not finish the space; resume in a later round (same space, page kept open):
+```js
+import { resumeGeminiChat } from "file:///C:/Users/jhst/.orca/bots/local-manage/skills/web-gemini/scripts/web-brain.mjs";
+const res = await resumeGeminiChat({
+  spaceName: "gemini-review",
+  chatUrl: err.chatUrl, // from the salvage error
+  outFile: "C:/Users/jhst/ego/review-20261217-1200/review.md",
+  timeoutMs: 900000,
+});
+```
+Repeat `resumeGeminiChat` until it returns (each call re-enters the same chat and waits by body-length stability); only then run the finishing round.
 
 ---
 
@@ -155,13 +172,19 @@ Pass `attachNotebook: "<笔记本标题关键词>"` alongside `files` / `gitRepo
 
 ## Mandatory Finishing Round (Close TaskSpace)
 
-After verifying `outFile` / `saveCodeTo`, run a separate finishing round:
+After verifying `outFile` / `saveCodeTo`, run a separate finishing round. **Skip this entirely while Gemini is still generating** (e.g. after `[GEMINI_TIMEOUT_SALVAGE]`) — finishing closes the tab and orphans the server-side generation. Resume first (see Code Review above), finish only after a successful `consultGemini` / `resumeGeminiChat` return:
 
 ```js
 // C:/Users/jhst/ego/<goal>-<YYYYMMDD-HHMM>/round-02.mjs
-import { finishBrainSpace } from "file:///C:/Users/jhst/.orca/bots/local-manage/skills/web-gemini/scripts/web-brain.mjs";
+import { deleteGeminiChat, deleteNotebook, finishBrainSpace } from "file:///C:/Users/jhst/.orca/bots/local-manage/skills/web-gemini/scripts/web-brain.mjs";
 
-// Default keep: [] closes agent tabs cleanly. Pass keep: ["p1"] ONLY if user asked to leave the page open.
+// 1) Delete the Gemini conversation(s) created by this task (chatUrl from the consult result).
+console.log(await deleteGeminiChat({ spaceName: "gemini-review", chatUrl: "https://gemini.google.com/app/<id>" }));
+// 2) NotebookLM tasks: once execution is complete and results are saved locally, delete the
+//    notebook(s) this task created (notebookUrl from creation / addSources / query result).
+console.log(await deleteNotebook({ spaceName: "nlm-task", notebookUrl: "https://notebook.google.com/notebook/<uuid>" }));
+// 3) Default keep: [] closes agent tabs cleanly. Pass keep: ["p1"] ONLY if user asked to leave the page open
+//    (then do NOT delete the chat/notebook the user wants to view).
 console.log(await finishBrainSpace("gemini-review", { keep: [] }));
 ```
 
