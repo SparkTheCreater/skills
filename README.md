@@ -10,6 +10,7 @@
 | `spark-video-flow/` | 视频制作与处理工作流 | 规划中（占位） | — |
 | `spark-tool-flow/` | 通用效率与工具工作流 | 规划中（占位） | — |
 | `spark-write-flow/` | 写作与文档工作流 | 规划中（占位） | — |
+| `spark-design-flow/` | 设计工作流 | 规划中（占位） | — |
 
 ## 快速开始
 
