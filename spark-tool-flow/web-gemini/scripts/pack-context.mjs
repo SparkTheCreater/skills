@@ -92,6 +92,29 @@ async function runGit(cwd, args) {
   }
 }
 
+// Decode a buffer as text. Handles UTF-8 (BOM), UTF-16 LE/BE (PowerShell `>` writes UTF-16 LE).
+// Returns null for genuinely binary content.
+function decodeText(buf) {
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { text: buf.subarray(2).toString("utf16le"), encoding: "utf16le" };
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const sw = Buffer.from(buf.subarray(2));
+    sw.swap16();
+    return { text: sw.toString("utf16le"), encoding: "utf16be" };
+  }
+  let b = buf;
+  if (b.length >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) b = b.subarray(3);
+  const text = b.toString("utf8");
+  if (text.includes("\u0000")) {
+    // BOM-less UTF-16 LE heuristic: many NULs at odd offsets
+    let odd = 0;
+    const n = Math.min(b.length, 4000);
+    for (let i = 1; i < n; i += 2) if (b[i] === 0) odd++;
+    if (odd > n / 4) return { text: b.toString("utf16le"), encoding: "utf16le-nobom" };
+    return null;
+  }
+  return { text, encoding: "utf8" };
+}
+
 async function collectFiles(inputs, maxFiles = 60) {
   const collected = [];
   const skippedSecrets = [];
@@ -193,6 +216,9 @@ export async function packContext(options = {}) {
     bundlePath: "",
     includedFiles: [],
     includedLogs: [],
+    skippedBinary: [],
+    reencoded: [],
+    warnings: [],
     hasGitDiff: false,
     skippedSecrets: [],
     redactedTokenCount: 0,
@@ -261,11 +287,20 @@ export async function packContext(options = {}) {
     for (const item of collected) {
       let raw;
       try {
-        raw = await fs.readFile(item.fullPath, "utf8");
+        const dec = decodeText(await fs.readFile(item.fullPath));
+        if (!dec) {
+          summary.skippedBinary.push(item.fullPath.replace(/\\/g, "/"));
+          summary.warnings.push(`SKIPPED binary/undecodable file: ${item.fullPath}`);
+          continue;
+        }
+        raw = dec.text;
+        if (dec.encoding !== "utf8") {
+          summary.reencoded.push(`${item.fullPath.replace(/\\/g, "/")} (${dec.encoding} -> utf8)`);
+          summary.warnings.push(`Re-encoded ${item.fullPath} from ${dec.encoding} to UTF-8`);
+        }
       } catch {
         continue;
       }
-      if (raw.includes("\u0000")) continue; // Skip binary content
       const redacted = redactSecrets(raw);
       summary.redactedTokenCount += redacted.count;
       const formatted = lineNumbers ? addLineNumbers(redacted.text) : redacted.text;
@@ -298,7 +333,9 @@ export async function packContext(options = {}) {
           await fh.close();
           raw = buf.toString("utf8");
         } else {
-          raw = await fs.readFile(resolvedLog, "utf8");
+          const dec = decodeText(await fs.readFile(resolvedLog));
+          raw = dec ? dec.text : "";
+          if (!dec) summary.warnings.push(`SKIPPED binary log: ${resolvedLog}`);
         }
       } catch {
         continue;
@@ -325,6 +362,12 @@ export async function packContext(options = {}) {
   await fs.writeFile(targetPath, finalContent, "utf8");
   summary.bundlePath = targetPath.replace(/\\/g, "/");
   summary.totalBytes = Buffer.byteLength(finalContent, "utf8");
+  if (gitRepo && diffMode !== "none" && !summary.hasGitDiff) {
+    summary.warnings.push(`No git diff in bundle (mode: ${diffMode}). Review would be meaningless without it.`);
+  }
+  if (summary.totalBytes < 30 * 1024) {
+    summary.warnings.push(`Bundle is small (${summary.totalBytes} bytes < 30KB): verify includedFiles/hasGitDiff before sending.`);
+  }
   return summary;
 }
 
@@ -350,10 +393,16 @@ if (isMain) {
     if (a === "--title") { opts.title = args[++i]; mode = null; continue; }
     if (a === "--note") { opts.note = args[++i]; mode = null; continue; }
     if (a === "--out") { opts.outFile = args[++i]; mode = null; continue; }
+    if (a === "--require-diff") { mode = null; continue; }
     if (a === "--no-line-numbers") { opts.lineNumbers = false; mode = null; continue; }
     if (mode === "files") opts.files.push(a);
     else if (mode === "logs") opts.logs.push(a);
   }
   const result = await packContext(opts);
   console.log(JSON.stringify(result, null, 2));
+  for (const w of result.warnings) console.error(`[pack-context WARNING] ${w}`);
+  if (args.includes("--require-diff") && !(result.hasGitDiff || result.includedFiles.some((f) => /\.(patch|diff)$/i.test(f)))) {
+    console.error("[pack-context] --require-diff: no diff in bundle");
+    process.exit(2);
+  }
 }

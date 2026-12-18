@@ -885,16 +885,36 @@ export async function queryNotebook(options = {}) {
   };
 }
 
+// Count sources shown in the notebook's source panel (best effort; returns -1 if unknown).
+async function countNotebookSources(page) {
+  return await page.evaluate(() => {
+    const t = document.body.innerText || "";
+    const m = t.match(/(\d+)\s*个来源/);
+    if (m) return Number(m[1]);
+    return document.querySelectorAll("source-picker .source-item, .single-source-container").length || -1;
+  });
+}
+
+/**
+ * Add sources to a NotebookLM notebook.
+ * - `pasteTexts`: array of { title?, file } or plain strings; each file is read by Node (system FS, plaintext)
+ *   and pasted via 「复制的文字」. This is the DEFAULT/preferred path (reliable under Esafenet).
+ * - `files`: legacy file upload (file chooser). Falls back to paste automatically if upload yields no new source.
+ * Throws if no new source appears (no more silent "success").
+ */
 export async function addSourcesToNotebook(options = {}) {
   const {
     spaceName = "web-gemini-brain",
     notebook = "", // Existing notebook title/URL, or empty when createNew=true
     createNew = false,
     files = [],
+    pasteTexts = [],
   } = options;
 
-  if (!files.length) {
-    throw new Error("addSourcesToNotebook requires at least one file in `files`.");
+  // Normalise: files that are plain text are pasted by default; set uploadFiles=true to force chooser upload
+  const pasteItems = pasteTexts.map((p) => (typeof p === "string" ? { file: p } : p));
+  if (!files.length && !pasteItems.length) {
+    throw new Error("addSourcesToNotebook requires `pasteTexts` (preferred) or `files`.");
   }
 
   const task = await acquireSpace(spaceName);
@@ -903,9 +923,15 @@ export async function addSourcesToNotebook(options = {}) {
   if (createNew) {
     await gotoCommitSafe(page, "https://notebook.google.com/");
     await checkAuthOrCaptcha(task, page);
+    // The create button only exists under 「我的笔记本」 on the new home UI.
+    const hasCreate = await page.evaluate(() => !!document.querySelector('button[aria-label="新建笔记本"]'));
+    if (!hasCreate) {
+      try { await page.click('text="我的笔记本"'); } catch {}
+      await new Promise((r) => setTimeout(r, 1500));
+    }
     await page.waitForSelector('css=button[aria-label="新建笔记本"]', { timeout: 25000 });
     await page.click('css=button[aria-label="新建笔记本"]');
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 2500));
   } else {
     let targetUrl = notebook.startsWith("http") ? notebook : "";
     if (!targetUrl) {
@@ -917,25 +943,65 @@ export async function addSourcesToNotebook(options = {}) {
     await gotoCommitSafe(page, targetUrl);
     await checkAuthOrCaptcha(task, page);
     await page.waitForSelector('css=textarea[placeholder="提问或创作内容"]', { timeout: 25000 });
-    // Click 添加来源 button in owned notebook
     await page.click('text="添加来源"');
     await new Promise((r) => setTimeout(r, 1000));
   }
 
-  const absFiles = files.map((f) => path.resolve(f).replace(/\\/g, "/"));
-  const hasFileInput = await page.evaluate(() => !!document.querySelector('input[type="file"]'));
-  if (hasFileInput) {
-    await page.setInputFiles('input[type="file"]', absFiles);
-  } else {
-    const chooserPromise = page.waitForFileChooser({ timeout: 10000 });
-    await page.click('text="上传文件"');
-    const chooser = await chooserPromise;
-    await chooser.setFiles(absFiles);
+  const before = Math.max(0, await countNotebookSources(page));
+  const results = { pasted: [], uploaded: [] };
+
+  async function pasteOne(item) {
+    const text = await fs.readFile(path.resolve(item.file), "utf8");
+    // Dialog may already be open (new notebook / just clicked 添加来源); otherwise open it
+    const dialogOpen = await page.evaluate(() => /复制的文字|上传文件/.test(document.body.innerText));
+    if (!dialogOpen) {
+      await page.click('text="添加来源"');
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await page.click('text="复制的文字"');
+    await new Promise((r) => setTimeout(r, 1000));
+    await page.fill('css=textarea', text);
+    await new Promise((r) => setTimeout(r, 500));
+    await page.click('text="插入"');
+    await new Promise((r) => setTimeout(r, 4000));
+    results.pasted.push(item.file);
   }
 
-  await new Promise((r) => setTimeout(r, 5000));
+  for (const item of pasteItems) await pasteOne(item);
+
+  if (files.length) {
+    const absFiles = files.map((f) => path.resolve(f).replace(/\\/g, "/"));
+    let uploadOk = false;
+    try {
+      const hasFileInput = await page.evaluate(() => !!document.querySelector('input[type="file"]'));
+      if (hasFileInput) {
+        await page.setInputFiles('input[type="file"]', absFiles);
+      } else {
+        const chooserPromise = page.waitForFileChooser({ timeout: 10000 });
+        await page.click('text="上传文件"');
+        const chooser = await chooserPromise;
+        await chooser.setFiles(absFiles);
+      }
+      await new Promise((r) => setTimeout(r, 6000));
+      uploadOk = (await countNotebookSources(page)) > before + results.pasted.length;
+    } catch {}
+    if (uploadOk) results.uploaded.push(...absFiles);
+    else {
+      // One failure => switch to paste (file chooser/ciphertext issues under Esafenet)
+      for (const f of absFiles) await pasteOne({ file: f });
+    }
+  }
+
+  const after = await countNotebookSources(page);
+  const expected = results.pasted.length + results.uploaded.length;
+  if (after !== -1 && after < before + expected) {
+    throw new Error(`addSourcesToNotebook: expected >= ${before + expected} sources, found ${after}. Nothing was really added.`);
+  }
   return {
     notebookUrl: await page.url(),
-    uploadedFiles: absFiles,
+    sourcesBefore: before,
+    sourcesAfter: after,
+    pasted: results.pasted,
+    uploaded: results.uploaded,
   };
 }

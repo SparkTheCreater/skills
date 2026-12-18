@@ -12,10 +12,15 @@ Use the user's logged-in **Google Gemini Pro (`4 Neon` + `高 超级详尽`)**, 
 
 1. **Zero-Token Context Forwarding**: Do **NOT** read huge source files, multi-thousand-line `git diff`s, or large log files into your own LLM context just to inspect them. Pass their paths directly to `consultGemini({ files, logs, gitRepo })` (or [pack-context.mjs](./scripts/pack-context.mjs)): Node bundles them on disk with line numbers, error-log windows, and automatic secret redaction (`[REDACTED_SECRET]`), then uploads the bundle straight to Web Gemini.
 2. **Low-Frequency, High-Density**: Treat Web Gemini like a human Principal Engineer—pack all relevant files/diffs/logs into **1–2 consolidated consultations per task**. Never use it in a high-frequency polling loop or extract cookies for API reverse-proxying.
-3. **PowerShell `.mjs` Round Rule**: Always write each round as a UTF-8 `.mjs` file under `C:/Users/jhst/ego/<goal>-<YYYYMMDD-HHMM>/round-01.mjs` using your file-write tool, and invoke via:
+3. **PowerShell `.mjs` Round Rule (Esafenet-safe)**: On this machine Esafenet encrypts files under `C:/Users/jhst/ego/` and Cursor-style file tools may leave ego with stale/cipher scripts (`MODULE_NOT_FOUND`). So write each round as **UTF-8 without BOM under `$env:TEMP\<goal>-<YYYYMMDD-HHMM>\round-01.mjs`** (e.g. `[IO.File]::WriteAllText($p,$code,(New-Object Text.UTF8Encoding($false)))`) and invoke via a path ego can read, plus `outFile` under `ego/` only for results ego itself writes:
    ```powershell
-   ego-browser nodejs -e "await import('file:///C:/Users/jhst/ego/<goal>-<YYYYMMDD-HHMM>/round-01.mjs')"
+   ego-browser nodejs -e "await import('file:///C:/Users/jhst/AppData/Local/Temp/<goal>-<YYYYMMDD-HHMM>/round-01.mjs')"
    ```
+   Pass/paste sources must also be plaintext files in `%TEMP%` written by system Node/PowerShell UTF-8 (never PowerShell `>` — it writes UTF-16 LE).
+3a. **Pre-flight Bundle Checklist (always, before Neon/NotebookLM)**: (1) write the diff as UTF-8: `cmd /c "git diff origin/main...HEAD > %TEMP%\x\diff.patch"` or `| Out-File -Encoding utf8NoBOM` (PS7) / `[IO.File]::WriteAllText`; (2) run `node scripts/pack-context.mjs ... --require-diff` and read `includedFiles`, `reencoded`, `warnings`, `totalBytes` — it now decodes UTF-16 and warns on skipped binaries, tiny (<30KB) bundles and empty diffs; exit code 2 if no diff; (3) only then send. A Gemini "I'm just a language model / out of scope" reply means the **input is broken**, not that Neon is unusable: fix the bundle and retry once before changing tool.
+3b. **Tool honesty**: if the user asked for Neon High and you end up using NotebookLM (or vice versa), say so explicitly in the report, and list any gap NotebookLM flagged (e.g. missing `package.json` context).
+3c. **NotebookLM sources = paste first**: use `addSourcesToNotebook({ createNew:true, pasteTexts:[{file:"%TEMP%/x.txt"}] })` (「复制的文字」 path). File-chooser upload is only a fallback and auto-switches to paste after one failure; the function now throws if the source count didn't grow. New-notebook button lives under 「我的笔记本」 (handled).
+Diff sizing: ≤6 files / <500 lines → one NotebookLM paste + one query; larger → split by module (2–3 pastes), never re-run the same failing upload.
 4. **Always Finish the TaskSpace**: Once the goal is done, run a short finishing round (`round-02.mjs`) calling `finishBrainSpace()` (`keep: []` by default, or `keep: ["p1"]` only when the user asked to view the page/Canvas in browser). If `[HANDOFF_REQUIRED]` is thrown (login/CAPTCHA), stop immediately and ask the user to complete verification in `ego-browser`.
 5. **Long Neon/High Thinking = Salvage, Never Kill**: At `Neon + 高`, Gemini can spend **10+ minutes in an empty-body thinking phase** (no streamed text, no thinking-dots — only `停止回答` and a one-line thinking title) even for a tiny file, and longer for big bundles. `consultGemini` therefore defaults to `timeoutMs: 900000` and **throws `[GEMINI_TIMEOUT_SALVAGE]`** (with `err.chatUrl`, `err.spaceName`, `err.partialLength`) instead of losing the run. When that happens: **do NOT run the finishing round and do NOT close the space** — closing the tab mid-thinking permanently orphans the generation (observed 2026-12-17: chat `0e53a119…` still generating with empty body 30+ min after its space was finished, while a kept-open chat finished and was recovered). Instead, in a later round call `resumeGeminiChat({ spaceName, chatUrl, outFile })` and repeat until it returns. Also run the `ego-browser` round with a **shell timeout longer than `timeoutMs`** (a 120s agent shell timeout kills the round mid-thinking; the script's own wait is not the only clock).
 
@@ -160,7 +165,9 @@ import { addSourcesToNotebook } from "file:///C:/Users/jhst/.orca/bots/local-man
 const res = await addSourcesToNotebook({
   spaceName: "nlm-upload",
   createNew: true, // or false + notebook: "Existing Title"
-  files: ["C:/path/to/docs/protocol.md", "C:/path/to/docs/manual.pdf"],
+  // Preferred: plaintext UTF-8 files in %TEMP%, pasted via 「复制的文字」 (reliable under Esafenet)
+  pasteTexts: [{ file: "C:/Users/jhst/AppData/Local/Temp/x/bundle.txt" }],
+  // Fallback only (PDF etc.): files: ["C:/path/manual.pdf"] — auto-switches to paste after one failure
 });
 console.log(JSON.stringify(res, null, 2));
 ```
