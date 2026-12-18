@@ -91,7 +91,7 @@ flowchart TD
 ### 第一步：克隆仓库
 
 ```bash
-git clone https://github.com/SparkTheCreater/skills.git
+git clone https://github.com/SparkTheCreator/skills.git
 ```
 
 ### 第二步：将 23 个 Skill 目录安装到你的 AI 工具
