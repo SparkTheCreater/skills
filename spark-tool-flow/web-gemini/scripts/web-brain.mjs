@@ -106,10 +106,19 @@ async function gotoCommitSafe(page, url) {
 
 async function selectGeminiMode(page, { model = "Neon", thinking = "高" } = {}) {
   await closeAllMenus(page);
+  // Composer textbox can appear before the mode picker hydrates (2026-12-18).
+  await page
+    .waitForSelector('css=button[aria-label*="打开模式选择器"]', { timeout: 20000 })
+    .catch(() => {});
   const currentLabel = await page.evaluate(() => {
     const btn = document.querySelector('button[aria-label*="打开模式选择器"]');
     return btn ? btn.getAttribute("aria-label") || btn.innerText || "" : "";
   });
+  if (!currentLabel) {
+    throw new Error(
+      'selectGeminiMode: mode picker button not found (aria-label*="打开模式选择器"). UI may have changed.'
+    );
+  }
 
   const wantHigh = thinking === "高" || /high|超级详尽/i.test(thinking);
   const wantMed = thinking === "中" || /med|深度适中/i.test(thinking);
@@ -120,7 +129,7 @@ async function selectGeminiMode(page, { model = "Neon", thinking = "高" } = {})
     return currentLabel;
   }
 
-  await page.click('css=button[aria-label*="打开模式选择器"]');
+  await page.click('css=button[aria-label*="打开模式选择器"]', { timeout: 10000 });
   await page.waitForSelector('[role="menuitemradio"]', { timeout: 8000 });
 
   // Select model tier if not already checked
