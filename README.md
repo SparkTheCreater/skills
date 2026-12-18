@@ -14,7 +14,7 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/SparkTheCreater/skills.git
+git clone https://github.com/SparkTheCreator/skills.git
 ```
 
 目前主力工作流位于 [`spark-code-flow/`](./spark-code-flow/README.md)，进入对应文档即可查看 23 个 Skill 的完整清单、跨工具安装命令、非 Orca 环境用法与实战示例。
